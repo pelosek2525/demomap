@@ -72,6 +72,7 @@
 
             <div class="hearts-row" id="hearts-row" aria-label="Životy"></div>
             <div class="godmode-badge hidden" id="godmode-badge">∞ BEZ SMRTI</div>
+            <div class="joycon-pill hidden" id="hud-joycon-pill">🎮 L·P</div>
           </div>
 
           <div class="hud-top-right">
@@ -125,8 +126,17 @@
               <span class="dbg-lbl">PRAVÁ PĚST</span>
               <div class="dbg-bar"><div class="dbg-fill dbg-fill-orange" id="dbg-bar-punch-r"></div></div>
             </div>
+            <div class="dbg-meter hidden" id="dbg-jc-l-row">
+              <span class="dbg-lbl">JC-L (G)</span>
+              <div class="dbg-bar"><div class="dbg-fill dbg-fill-cyan" id="dbg-bar-jc-l"></div></div>
+            </div>
+            <div class="dbg-meter hidden" id="dbg-jc-p-row">
+              <span class="dbg-lbl">JC-P (G)</span>
+              <div class="dbg-bar"><div class="dbg-fill dbg-fill-cyan" id="dbg-bar-jc-p"></div></div>
+            </div>
           </div>
           <div class="dbg-last" id="dbg-last">AKCE: —</div>
+          <div class="dbg-dtw hidden" id="dbg-dtw">DTW: —</div>
         </aside>
 
         <!-- Subtle key hints pill in bottom-left when playing keyboard mode -->
@@ -162,7 +172,7 @@
       <!-- Loading Overlay (brief while GLBs + WebP PBR textures load) -->
       <div id="loading-overlay" class="overlay-screen">
         <div class="logo-lockup">
-          <div class="logo-sub">METRO RUNNER DEMO</div>
+          <div class="logo-sub">METRO RUNNER V2</div>
           <h1 class="logo-title">
             <span class="logo-word-1">SUBWAY</span>
             <span class="logo-word-2">DASH FP</span>
@@ -177,7 +187,7 @@
       <!-- Main Menu Overlay floating over live 3D gliding tracks -->
       <div id="menu-overlay" class="overlay-screen hidden">
         <div class="logo-lockup logo-menu">
-          <div class="logo-sticker">POHYBOVÉ DEMO</div>
+          <div class="logo-sticker">V2 · JOY-CON &amp; DTW</div>
           <h1 class="logo-title">
             <span class="logo-word-1">SUBWAY</span>
             <span class="logo-word-2">DASH FP</span>
@@ -212,6 +222,15 @@
               </svg>
               <span>KLÁVESNICE</span>
               <small>Bez kamery</small>
+            </button>
+          </div>
+
+          <div class="v2-tools-row">
+            <button id="btn-connect-joycon" class="arc-btn arc-btn-red tool-btn" type="button">
+              <span>PŘIPOJIT JOY-CON</span>
+            </button>
+            <button id="btn-open-trainer" class="arc-btn arc-btn-blue tool-btn" type="button">
+              <span>MOJE POHYBY</span>
             </button>
           </div>
 
@@ -332,6 +351,73 @@
             </div>
           </div>
           <div class="remote-hint hidden" id="go-remote-hint">✋ Namiř rukou na tlačítko (1 s)</div>
+        </div>
+      </div>
+
+      <!-- Personal Motion Pattern Trainer Overlay (DTW) -->
+      <div id="trainer-overlay" class="overlay-screen hidden">
+        <div class="signboard trainer-board">
+          <div class="sign-ribbon">MOJE POHYBY (DTW)</div>
+
+          <div class="trainer-top">
+            <div class="trainer-src-badge" id="trainer-src-badge">ZDROJ: KAMERA</div>
+            <div class="trainer-energy-wrap">
+              <span>POHYB</span>
+              <div class="dbg-bar"><div class="dbg-fill dbg-fill-cyan" id="trainer-energy-bar"></div></div>
+            </div>
+            <button id="btn-dtw-toggle" class="arc-btn arc-btn-navy trainer-toggle-btn" type="button">
+              <span>DTW: VYP</span>
+            </button>
+          </div>
+
+          <div class="trainer-status" id="trainer-status">
+            Nahraj si 3–5 opakování pro každý pohyb + 1–2× KLID / ÚHYBY proti falešným zásahům.
+          </div>
+
+          <div class="trainer-list" id="trainer-list">
+            <div class="trainer-row" data-label="PUNCH_LEFT">
+              <div class="tr-name">LEVÁ RÁNA</div>
+              <div class="tr-count" id="tr-count-PUNCH_LEFT">0/5</div>
+              <div class="dbg-bar"><div class="dbg-fill dbg-fill-orange" id="tr-bar-PUNCH_LEFT"></div></div>
+              <button class="arc-btn arc-btn-yellow tr-rec-btn" type="button" data-rec="PUNCH_LEFT"><span>NAHRÁT</span></button>
+              <button class="tr-clr-btn" type="button" data-clr="PUNCH_LEFT" title="Smazat vzory">×</button>
+            </div>
+            <div class="trainer-row" data-label="PUNCH_RIGHT">
+              <div class="tr-name">PRAVÁ RÁNA</div>
+              <div class="tr-count" id="tr-count-PUNCH_RIGHT">0/5</div>
+              <div class="dbg-bar"><div class="dbg-fill dbg-fill-orange" id="tr-bar-PUNCH_RIGHT"></div></div>
+              <button class="arc-btn arc-btn-yellow tr-rec-btn" type="button" data-rec="PUNCH_RIGHT"><span>NAHRÁT</span></button>
+              <button class="tr-clr-btn" type="button" data-clr="PUNCH_RIGHT" title="Smazat vzory">×</button>
+            </div>
+            <div class="trainer-row" data-label="JUMP">
+              <div class="tr-name">SKOK</div>
+              <div class="tr-count" id="tr-count-JUMP">0/5</div>
+              <div class="dbg-bar"><div class="dbg-fill dbg-fill-green" id="tr-bar-JUMP"></div></div>
+              <button class="arc-btn arc-btn-yellow tr-rec-btn" type="button" data-rec="JUMP"><span>NAHRÁT</span></button>
+              <button class="tr-clr-btn" type="button" data-clr="JUMP" title="Smazat vzory">×</button>
+            </div>
+            <div class="trainer-row" data-label="DUCK">
+              <div class="tr-name">PODŘEP</div>
+              <div class="tr-count" id="tr-count-DUCK">0/5</div>
+              <div class="dbg-bar"><div class="dbg-fill dbg-fill-blue" id="tr-bar-DUCK"></div></div>
+              <button class="arc-btn arc-btn-yellow tr-rec-btn" type="button" data-rec="DUCK"><span>NAHRÁT</span></button>
+              <button class="tr-clr-btn" type="button" data-clr="DUCK" title="Smazat vzory">×</button>
+            </div>
+            <div class="trainer-row" data-label="IDLE">
+              <div class="tr-name">KLID / ÚHYBY</div>
+              <div class="tr-count" id="tr-count-IDLE">0/3</div>
+              <div class="dbg-bar"><div class="dbg-fill dbg-fill-cyan" id="tr-bar-IDLE"></div></div>
+              <button class="arc-btn arc-btn-blue tr-rec-btn" type="button" data-rec="IDLE"><span>NAHRÁT</span></button>
+              <button class="tr-clr-btn" type="button" data-clr="IDLE" title="Smazat vzory">×</button>
+            </div>
+          </div>
+
+          <div class="trainer-footer">
+            <button id="btn-dtw-export" class="arc-btn arc-btn-navy" type="button"><span>EXPORT JSON</span></button>
+            <button id="btn-dtw-import" class="arc-btn arc-btn-blue" type="button"><span>IMPORT JSON</span></button>
+            <input id="input-dtw-import" type="file" accept=".json,application/json" class="hidden" />
+            <button id="btn-trainer-close" class="arc-btn arc-btn-green" type="button"><span>HOTOVO</span></button>
+          </div>
         </div>
       </div>
 

@@ -15,6 +15,7 @@ export class InputManager {
   private targetLane: Lane = 0;
   private keyDuckHeld = false;
   private cameraDuckHeld = false;
+  private externalDuckHeld = false;
   private slideMinTimer = 0;
   private jumpBufferTimer = 0;
   private alternatePunchSide: PunchSide = 'right';
@@ -48,15 +49,21 @@ export class InputManager {
     if (!enabled) {
       this.keyDuckHeld = false;
       this.cameraDuckHeld = false;
+      this.externalDuckHeld = false;
       this.slideMinTimer = 0;
       this.jumpBufferTimer = 0;
     }
+  }
+
+  setExternalDuckHeld(held: boolean): void {
+    this.externalDuckHeld = held;
   }
 
   reset(): void {
     this.targetLane = 0;
     this.keyDuckHeld = false;
     this.cameraDuckHeld = false;
+    this.externalDuckHeld = false;
     this.slideMinTimer = 0;
     this.jumpBufferTimer = 0;
   }
@@ -67,7 +74,7 @@ export class InputManager {
   }
 
   isDucking(): boolean {
-    return this.keyDuckHeld || this.cameraDuckHeld || this.slideMinTimer > 0;
+    return this.keyDuckHeld || this.cameraDuckHeld || this.externalDuckHeld || this.slideMinTimer > 0;
   }
 
   hasBufferedJump(): boolean {

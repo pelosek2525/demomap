@@ -1,7 +1,7 @@
 {
   "name": "subway-dash-fp",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "copy-wasm": "node scripts/copy-mediapipe-wasm.mjs",
@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.5.0",
+    "joy-con-webhid": "^0.11.0",
     "three": "^0.188.0"
   },
   "devDependencies": {

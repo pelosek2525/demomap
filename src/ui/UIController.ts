@@ -1,5 +1,15 @@
 import { GameEngine } from '../game/GameEngine';
-import { GestureSnapshot, HudSnapshot, PopupEvent, TrackingMode } from '../types';
+import {
+  DtwMatchResult,
+  GestureSnapshot,
+  HudSnapshot,
+  JoyConStatus,
+  MotionLabel,
+  MotionSource,
+  PopupEvent,
+  TrackingMode,
+} from '../types';
+import { MOTION_LABELS } from '../vision/MotionPatternMatcher';
 import { HandCursorController } from './HandCursorController';
 
 function must<T extends HTMLElement>(id: string): T {
@@ -21,6 +31,13 @@ const HEART_SVG = `
 </svg>`;
 
 const PAUSE_RING_CIRC = 2 * Math.PI * 36;
+const RECOMMENDED_COUNTS: Record<MotionLabel, number> = {
+  PUNCH_LEFT: 5,
+  PUNCH_RIGHT: 5,
+  JUMP: 5,
+  DUCK: 5,
+  IDLE: 3,
+};
 
 export class UIController {
   private readonly engine: GameEngine;
@@ -32,6 +49,7 @@ export class UIController {
   private readonly calibOverlay = must<HTMLDivElement>('calib-overlay');
   private readonly pauseOverlay = must<HTMLDivElement>('pause-overlay');
   private readonly gameoverOverlay = must<HTMLDivElement>('gameover-overlay');
+  private readonly trainerOverlay = must<HTMLDivElement>('trainer-overlay');
   private readonly hud = must<HTMLDivElement>('hud');
   private readonly damageFlash = must<HTMLDivElement>('damage-flash');
   private readonly popupLayer = must<HTMLDivElement>('popup-layer');
@@ -42,11 +60,14 @@ export class UIController {
   private readonly hudDist = must<HTMLSpanElement>('hud-dist');
   private readonly heartsRow = must<HTMLDivElement>('hearts-row');
   private readonly godmodeBadge = must<HTMLDivElement>('godmode-badge');
+  private readonly hudJoyConPill = must<HTMLDivElement>('hud-joycon-pill');
   private readonly controlsStrip = must<HTMLDivElement>('controls-strip');
   private readonly camPauseHint = must<HTMLDivElement>('cam-pause-hint');
   private readonly btnHudCalib = must<HTMLButtonElement>('btn-hud-calib');
   private readonly btnHudDebug = must<HTMLButtonElement>('btn-hud-debug');
   private readonly btnMenuDebug = must<HTMLButtonElement>('btn-menu-debug');
+  private readonly btnConnectJoyCon = must<HTMLButtonElement>('btn-connect-joycon');
+  private readonly btnOpenTrainer = must<HTMLButtonElement>('btn-open-trainer');
   private readonly iconSoundOn = must<HTMLElement>('icon-sound-on');
   private readonly iconSoundOff = must<HTMLElement>('icon-sound-off');
 
@@ -57,7 +78,18 @@ export class UIController {
   private readonly dbgBarJump = must<HTMLDivElement>('dbg-bar-jump');
   private readonly dbgBarPunchL = must<HTMLDivElement>('dbg-bar-punch-l');
   private readonly dbgBarPunchR = must<HTMLDivElement>('dbg-bar-punch-r');
+  private readonly dbgJcLRow = must<HTMLDivElement>('dbg-jc-l-row');
+  private readonly dbgJcPRow = must<HTMLDivElement>('dbg-jc-p-row');
+  private readonly dbgBarJcL = must<HTMLDivElement>('dbg-bar-jc-l');
+  private readonly dbgBarJcP = must<HTMLDivElement>('dbg-bar-jc-p');
   private readonly dbgLast = must<HTMLDivElement>('dbg-last');
+  private readonly dbgDtw = must<HTMLDivElement>('dbg-dtw');
+
+  private readonly trainerSrcBadge = must<HTMLDivElement>('trainer-src-badge');
+  private readonly trainerEnergyBar = must<HTMLDivElement>('trainer-energy-bar');
+  private readonly btnDtwToggle = must<HTMLButtonElement>('btn-dtw-toggle');
+  private readonly trainerStatus = must<HTMLDivElement>('trainer-status');
+  private readonly inputDtwImport = must<HTMLInputElement>('input-dtw-import');
 
   private readonly pauseHoldRing = must<HTMLDivElement>('pause-hold-ring');
   private readonly pauseHoldFg = document.getElementById('pause-hold-fg') as SVGCircleElement | null;
@@ -99,6 +131,7 @@ export class UIController {
 
   private prevLives = 3;
   private pipCollapsed = false;
+  private trainerOpen = false;
   private currentPhase: HudSnapshot['phase'] = 'menu';
   private currentMode: TrackingMode = 'keyboard';
   private currentDebugMode = false;
@@ -115,6 +148,7 @@ export class UIController {
       this.pauseHoldFg.style.strokeDashoffset = String(PAUSE_RING_CIRC);
     }
     this.bindEvents();
+    this.refreshTrainerCounts();
   }
 
   setLoadingStatus(text: string): void {
@@ -135,6 +169,70 @@ export class UIController {
         void this.engine.selectMode(mode);
       });
     }
+
+    this.btnConnectJoyCon.addEventListener('click', () => {
+      void this.engine.connectJoyCon();
+    });
+
+    this.btnOpenTrainer.addEventListener('click', () => {
+      this.openTrainer();
+    });
+
+    must<HTMLButtonElement>('btn-trainer-close').addEventListener('click', () => {
+      this.closeTrainer();
+    });
+
+    this.btnDtwToggle.addEventListener('click', () => {
+      const next = !this.engine.getMotionMatcher().isEnabled();
+      this.engine.setDtwEnabled(next);
+      this.refreshTrainerCounts();
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('.tr-rec-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const label = btn.dataset.rec as MotionLabel;
+        this.startRecordingUi(label);
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('.tr-clr-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const label = btn.dataset.clr as MotionLabel;
+        this.engine.clearPatternLabel(label);
+        this.refreshTrainerCounts();
+        this.setTrainerStatus(`Vzory pro ${label} smazány.`, false);
+      });
+    });
+
+    must<HTMLButtonElement>('btn-dtw-export').addEventListener('click', () => {
+      const json = this.engine.exportMotionProfile();
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'subway-dash-fp-patterns-v2.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      this.setTrainerStatus('Profil vyexportován do JSON souboru ✓', false);
+    });
+
+    must<HTMLButtonElement>('btn-dtw-import').addEventListener('click', () => {
+      this.inputDtwImport.click();
+    });
+
+    this.inputDtwImport.addEventListener('change', () => {
+      const file = this.inputDtwImport.files?.[0];
+      if (!file) return;
+      file.text().then((txt) => {
+        const ok = this.engine.importMotionProfile(txt);
+        this.refreshTrainerCounts();
+        this.setTrainerStatus(
+          ok ? 'Profil úspěšně naimportován ✓' : 'Chyba: neplatný JSON soubor profilu.',
+          false,
+        );
+      });
+      this.inputDtwImport.value = '';
+    });
 
     this.btnMenuDebug.addEventListener('click', () => {
       this.engine.toggleDebugMode();
@@ -223,6 +321,69 @@ export class UIController {
     });
   }
 
+  private openTrainer(): void {
+    this.trainerOpen = true;
+    this.trainerOverlay.classList.remove('hidden');
+    this.refreshTrainerCounts();
+  }
+
+  private closeTrainer(): void {
+    this.trainerOpen = false;
+    this.trainerOverlay.classList.add('hidden');
+    this.engine.getMotionMatcher().cancelRecording();
+  }
+
+  private setTrainerStatus(text: string, recording: boolean): void {
+    this.trainerStatus.textContent = text;
+    this.trainerStatus.classList.toggle('is-recording', recording);
+  }
+
+  private startRecordingUi(label: MotionLabel): void {
+    const src = this.engine.getActiveMotionSource();
+    if (src === 'camera' && !this.engine.getTracker().isRunning()) {
+      this.setTrainerStatus('Nejdřív zapni kameru (STOJÍM/SEDÍM) nebo připoj Joy-Con!', false);
+      return;
+    }
+
+    this.engine.startPatternCapture(label, (stage, remainingMs) => {
+      const sec = (remainingMs / 1000).toFixed(1);
+      if (stage === 'prep') {
+        this.setTrainerStatus(`PŘIPRAV SE… ${sec} s`, true);
+      } else if (stage === 'recording') {
+        this.setTrainerStatus(`🔴 NAHRÁVÁM ${label}! (${sec} s)`, true);
+      } else if (stage === 'done') {
+        this.refreshTrainerCounts();
+        this.setTrainerStatus(`ULOŽENO ✓ (${label})`, false);
+      } else {
+        this.setTrainerStatus('Málo snímků — zkus to znovu (nech zapnutou kameru / Joy-Con).', false);
+      }
+    });
+  }
+
+  private refreshTrainerCounts(): void {
+    const matcher = this.engine.getMotionMatcher();
+    const src = this.engine.getActiveMotionSource();
+    this.trainerSrcBadge.textContent = src === 'joycon' ? 'ZDROJ: JOY-CON IMU' : 'ZDROJ: KAMERA';
+    this.trainerSrcBadge.classList.toggle('is-joycon', src === 'joycon');
+
+    const enabled = matcher.isEnabled();
+    this.btnDtwToggle.classList.toggle('is-debug-on', enabled);
+    this.btnDtwToggle.innerHTML = `<span>DTW: ${enabled ? 'ZAP' : 'VYP'}</span>`;
+
+    for (const label of MOTION_LABELS) {
+      const count = matcher.getTemplateCount(label);
+      const target = RECOMMENDED_COUNTS[label];
+      const el = document.getElementById(`tr-count-${label}`);
+      if (el) {
+        el.textContent = `${count}/${target}`;
+        el.classList.toggle('is-ready', count >= target);
+      }
+    }
+
+    const total = matcher.getTemplateCount();
+    this.btnOpenTrainer.innerHTML = `<span>${total > 0 ? `MOJE POHYBY (${total})` : 'MOJE POHYBY'}</span>`;
+  }
+
   private highlightMode(mode: TrackingMode): void {
     for (const btn of this.modeButtons) {
       btn.classList.toggle('is-selected', btn.dataset.mode === mode);
@@ -274,11 +435,26 @@ export class UIController {
     this.btnHudCalib.classList.toggle('hidden', !usingCam);
     this.btnPauseCalib.classList.toggle('hidden', !usingCam);
     this.btnGoCalib.classList.toggle('hidden', !usingCam);
-    this.controlsStrip.classList.toggle('hidden', remoteReady);
+    this.controlsStrip.classList.toggle('hidden', remoteReady || hud.joyConLeft || hud.joyConRight);
     this.camPauseHint.classList.toggle('hidden', !(remoteReady && isPlaying));
     this.menuRemoteHint.classList.toggle('hidden', !remoteReady);
     this.pauseRemoteHint.classList.toggle('hidden', !remoteReady);
     this.goRemoteHint.classList.toggle('hidden', !remoteReady);
+
+    // Joy-Con status button & HUD pill
+    const anyJc = hud.joyConLeft || hud.joyConRight;
+    this.btnConnectJoyCon.classList.toggle('is-connected', anyJc);
+    this.btnConnectJoyCon.innerHTML = anyJc
+      ? `<span>JOY-CON: ${hud.joyConLeft ? 'L✓' : 'L·'} ${hud.joyConRight ? 'P✓' : 'P·'}</span>`
+      : '<span>PŘIPOJIT JOY-CON</span>';
+    this.hudJoyConPill.classList.toggle('hidden', !anyJc);
+    this.hudJoyConPill.textContent = `🎮 ${hud.joyConLeft ? 'L✓' : 'L·'} ${hud.joyConRight ? 'P✓' : 'P·'}`;
+    this.dbgJcLRow.classList.toggle('hidden', !hud.joyConLeft);
+    this.dbgJcPRow.classList.toggle('hidden', !hud.joyConRight);
+    this.dbgDtw.classList.toggle('hidden', !hud.dtwEnabled);
+
+    // Trainer count badge
+    this.btnOpenTrainer.innerHTML = `<span>${hud.dtwTemplateCount > 0 ? `MOJE POHYBY (${hud.dtwTemplateCount})` : 'MOJE POHYBY'}</span>`;
 
     if (!isPlaying) {
       this.pauseHoldRing.classList.add('hidden');
@@ -303,10 +479,14 @@ export class UIController {
         : 'Seď rovně u stolu. Náklon = úhyb, zvednutí rukou = skok, sklon = podřep, výpad rukou = rána.';
 
     // Menu status & best score
-    this.menuCamStatus.textContent =
-      hud.mode === 'keyboard'
-        ? 'Klávesnice aktivní — šipky/WASD + F/klik pro ránu'
-        : hud.cameraStatusText;
+    if (anyJc) {
+      this.menuCamStatus.textContent = `${hud.joyConStatusText} · kamera volitelně na úhyby`;
+    } else {
+      this.menuCamStatus.textContent =
+        hud.mode === 'keyboard'
+          ? 'Klávesnice aktivní — šipky/WASD + F/klik pro ránu'
+          : hud.cameraStatusText;
+    }
     this.menuBest.textContent = `REKORD: ${hud.bestScore.toLocaleString('cs-CZ')}`;
 
     // HUD counters
@@ -346,17 +526,39 @@ export class UIController {
     }
   }
 
+  updateJoyConTelemetry(status: JoyConStatus): void {
+    const lPct = Math.min(100, Math.round((status.leftAccMag / 3.0) * 100));
+    const pPct = Math.min(100, Math.round((status.rightAccMag / 3.0) * 100));
+    this.dbgBarJcL.style.width = `${lPct}%`;
+    this.dbgBarJcP.style.width = `${pPct}%`;
+  }
+
+  updateDtwTelemetry(match: DtwMatchResult, source: MotionSource): void {
+    if (this.currentDebugMode) {
+      const pct = Math.round(match.confidence * 100);
+      this.dbgDtw.textContent = `DTW (${source}): ${match.label ?? '—'} ${pct}%`;
+    }
+    if (!this.trainerOpen) return;
+    const ePct = Math.min(100, Math.round((match.energy / 1.8) * 100));
+    this.trainerEnergyBar.style.width = `${ePct}%`;
+
+    for (const label of MOTION_LABELS) {
+      const bar = document.getElementById(`tr-bar-${label}`);
+      if (bar) {
+        bar.style.width = `${Math.round((match.scores[label] ?? 0) * 100)}%`;
+      }
+    }
+  }
+
   updateCalibrationPreview(snap: GestureSnapshot): void {
     const nowMs = performance.now();
 
-    // Update floating Air Hand Cursor whenever camera is active & not mid-run
     if (this.currentMode !== 'keyboard' && this.currentPhase !== 'playing') {
       this.handCursor.update(snap.pointer, nowMs);
     } else {
       this.handCursor.hide();
     }
 
-    // Update Pause Hold Ring during gameplay (T-pose or crossed arms X)
     if (this.currentPhase === 'playing' && snap.pauseHoldProgress > 0.08) {
       this.pauseHoldRing.classList.remove('hidden');
       if (this.pauseHoldFg) {
@@ -366,7 +568,6 @@ export class UIController {
       this.pauseHoldRing.classList.add('hidden');
     }
 
-    // Update Debug Telemetry gesture meters
     const dm = snap.debugMetrics;
     if (dm) {
       const lp = Math.min(100, Math.round(dm.leftPunchScore * 100));
@@ -375,7 +576,6 @@ export class UIController {
       this.calibPunchR.style.width = `${rp}%`;
 
       if (this.currentDebugMode) {
-        // Lane centered bar: -1..+1 -> 0..100%
         const lanePct = Math.max(0, Math.min(100, 50 + snap.normalizedOffsetX * 35));
         this.dbgBarLane.style.width = `${Math.abs(lanePct - 50) * 2}%`;
         this.dbgBarLane.style.marginLeft = lanePct < 50 ? `${lanePct}%` : '50%';

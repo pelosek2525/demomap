@@ -138,6 +138,52 @@ export interface PopupEvent {
   timestampMs: number;
 }
 
+export type MotionLabel = 'PUNCH_LEFT' | 'PUNCH_RIGHT' | 'JUMP' | 'DUCK' | 'IDLE';
+
+export type MotionSource = 'joycon' | 'camera';
+
+export interface ImuSample {
+  side: PunchSide;
+  ax: number; // linear/total acceleration in Gs
+  ay: number;
+  az: number;
+  gx: number; // angular velocity in rad/s
+  gy: number;
+  gz: number;
+  timestampMs: number;
+}
+
+export interface MotionTemplate {
+  id: string;
+  label: MotionLabel;
+  source: MotionSource;
+  frames: number[][];
+  createdAt: number;
+}
+
+export interface MotionProfile {
+  version: 2;
+  enabled: boolean;
+  templates: MotionTemplate[];
+}
+
+export interface DtwMatchResult {
+  label: MotionLabel | null;
+  confidence: number; // 0..1
+  scores: Record<MotionLabel, number>;
+  energy: number;
+  triggeredAction: ActionType | null;
+}
+
+export interface JoyConStatus {
+  supported: boolean;
+  leftConnected: boolean;
+  rightConnected: boolean;
+  statusText: string;
+  leftAccMag: number; // linear G magnitude
+  rightAccMag: number; // linear G magnitude
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   mode: TrackingMode;
@@ -161,6 +207,11 @@ export interface HudSnapshot {
   muted: boolean;
   cameraActive: boolean;
   cameraStatusText: string;
+  joyConLeft: boolean;
+  joyConRight: boolean;
+  joyConStatusText: string;
+  dtwEnabled: boolean;
+  dtwTemplateCount: number;
 }
 
 // MediaPipe Pose landmark indices (33-point BlazePose topology)

@@ -1,17 +1,28 @@
 import { AudioEngine } from '../audio/AudioEngine';
 import { InputManager } from '../input/InputManager';
+import { JoyConManager } from '../input/JoyConManager';
 import {
+  ActionType,
   CoinData,
+  DtwMatchResult,
   GamePhase,
   GestureSnapshot,
   HudSnapshot,
+  JoyConStatus,
   LANE_X,
   Lane,
+  MotionLabel,
+  MotionSource,
   ObstacleData,
   PopupEvent,
   PunchSide,
   TrackingMode,
 } from '../types';
+import {
+  imuSampleToVector,
+  MotionPatternMatcher,
+  poseMetricsToVector,
+} from '../vision/MotionPatternMatcher';
 import { PoseTracker } from '../vision/PoseTracker';
 import { resolveCollisions } from './CollisionSystem';
 import { SceneManager } from './SceneManager';
@@ -32,6 +43,8 @@ export interface GameEngineCallbacks {
   onDamageFlash: () => void;
   onGesturePreview: (snapshot: GestureSnapshot) => void;
   onCameraStatus: (state: 'idle' | 'loading' | 'ready' | 'error', message: string) => void;
+  onJoyConStatus?: (status: JoyConStatus) => void;
+  onDtwMatch?: (match: DtwMatchResult, source: MotionSource) => void;
 }
 
 export class GameEngine {
@@ -39,6 +52,8 @@ export class GameEngine {
   private readonly audio: AudioEngine;
   private readonly input: InputManager;
   private readonly tracker: PoseTracker;
+  private readonly joyCon: JoyConManager;
+  private readonly matcher: MotionPatternMatcher;
   private readonly callbacks: GameEngineCallbacks;
 
   private phase: GamePhase = 'menu';
@@ -60,6 +75,7 @@ export class GameEngine {
   private comboTimer = 0;
   private lives = MAX_LIVES;
   private punchTimer = 0;
+  private lastPunchSide: PunchSide = 'right';
   private invulnTimer = 0;
   private runPhase = 0;
   private elapsedSec = 0;
@@ -67,6 +83,10 @@ export class GameEngine {
   private nextEntityId = 1;
   private nextPopupId = 1;
   private cameraStatusText = 'Klávesnice aktivní';
+  private joyConDuckHeld: Record<PunchSide, boolean> = { left: false, right: false };
+  private dtwDuckTimer = 0;
+  private recordingTimer: number | null = null;
+  private lastDtwEmitMs = 0;
 
   private obstacles: ObstacleData[] = [];
   private coins: CoinData[] = [];
@@ -78,6 +98,9 @@ export class GameEngine {
     this.scene = scene;
     this.audio = audio;
     this.callbacks = callbacks;
+
+    this.matcher = new MotionPatternMatcher();
+    this.matcher.loadFromStorage();
 
     try {
       const saved = window.localStorage.getItem(BEST_SCORE_KEY);
@@ -120,10 +143,86 @@ export class GameEngine {
     });
     this.input.attach();
 
+    this.joyCon = new JoyConManager({
+      onStatusChange: (status) => {
+        this.callbacks.onJoyConStatus?.(status);
+        this.emitHud();
+      },
+      onImuSample: (sample) => {
+        const vec = imuSampleToVector(sample);
+        if (this.matcher.isRecording()) {
+          this.matcher.pushRecordingFrame(vec);
+        }
+        const match = this.matcher.pushLiveFrame(vec, 'joycon', sample.timestampMs);
+        if (sample.timestampMs - this.lastDtwEmitMs > 65) {
+          this.lastDtwEmitMs = sample.timestampMs;
+          this.callbacks.onDtwMatch?.(match, 'joycon');
+          this.callbacks.onJoyConStatus?.(this.joyCon.getStatus());
+        }
+        if (this.phase === 'playing' && match.triggeredAction) {
+          this.dispatchMotionAction(match.triggeredAction);
+        }
+      },
+      onBuiltinPunch: (side) => {
+        // Skip built-in punch for a side if user actively trained DTW patterns for it
+        const label: MotionLabel = side === 'left' ? 'PUNCH_LEFT' : 'PUNCH_RIGHT';
+        if (this.matcher.isEnabled() && this.matcher.hasTrainedLabel(label, 'joycon')) {
+          return;
+        }
+        if (this.phase === 'playing') {
+          this.triggerPunch(side);
+        }
+      },
+      onPauseOrStartButton: () => {
+        if (this.phase === 'playing') this.setPhase('paused');
+        else if (this.phase === 'paused') this.setPhase('playing');
+        else if (this.phase === 'menu' || this.phase === 'calibrating' || this.phase === 'gameover') {
+          this.startRun();
+        }
+      },
+      onConfirmOrJumpButton: () => {
+        if (this.phase === 'playing') {
+          this.tryJump();
+        } else if (this.phase === 'menu' || this.phase === 'gameover' || this.phase === 'calibrating') {
+          this.startRun();
+        } else if (this.phase === 'paused') {
+          this.setPhase('playing');
+        }
+      },
+      onDuckHold: (side, held) => {
+        this.joyConDuckHeld[side] = held;
+        this.input.setExternalDuckHeld(
+          this.joyConDuckHeld.left || this.joyConDuckHeld.right || this.dtwDuckTimer > 0,
+        );
+      },
+      onLaneButton: (laneDir) => {
+        if (this.phase !== 'playing') return;
+        const next = Math.max(-1, Math.min(1, this.lane + laneDir)) as Lane;
+        if (next !== this.lane) {
+          this.lane = next;
+          this.audio.playDodge();
+        }
+      },
+    });
+
     this.tracker = new PoseTracker(
       {
         onGesture: (snap) => {
           this.callbacks.onGesturePreview(snap);
+
+          // Feed camera metrics into DTW when no Joy-Con is connected
+          if (snap.debugMetrics && !this.joyCon.hasAnyConnected()) {
+            const vec = poseMetricsToVector(snap.debugMetrics);
+            if (this.matcher.isRecording()) {
+              this.matcher.pushRecordingFrame(vec);
+            }
+            const match = this.matcher.pushLiveFrame(vec, 'camera', performance.now());
+            this.callbacks.onDtwMatch?.(match, 'camera');
+            if (this.phase === 'playing' && match.triggeredAction) {
+              this.dispatchMotionAction(match.triggeredAction);
+            }
+          }
+
           if (this.phase === 'playing' && this.mode !== 'keyboard') {
             this.input.applyGestureSnapshot(snap, true);
           }
@@ -244,6 +343,124 @@ export class GameEngine {
   playUiConfirm(): void {
     this.audio.unlock();
     this.audio.playCoin(3);
+    this.joyCon.rumbleConfirm();
+  }
+
+  async connectJoyCon(): Promise<boolean> {
+    this.audio.unlock();
+    const ok = await this.joyCon.connect();
+    this.emitHud();
+    return ok;
+  }
+
+  getJoyConStatus(): JoyConStatus {
+    return this.joyCon.getStatus();
+  }
+
+  getMotionMatcher(): MotionPatternMatcher {
+    return this.matcher;
+  }
+
+  getActiveMotionSource(): MotionSource {
+    return this.joyCon.hasAnyConnected() ? 'joycon' : 'camera';
+  }
+
+  setDtwEnabled(enabled: boolean): void {
+    this.matcher.setEnabled(enabled);
+    this.emitHud();
+  }
+
+  clearPatternLabel(label: MotionLabel): void {
+    this.matcher.removeTemplatesForLabel(label);
+    this.emitHud();
+  }
+
+  exportMotionProfile(): string {
+    return this.matcher.serializeProfile();
+  }
+
+  importMotionProfile(json: string): boolean {
+    const ok = this.matcher.deserializeProfile(json);
+    this.emitHud();
+    return ok;
+  }
+
+  /**
+   * Timed 1-2-3 guided recording of a personal motion pattern (prep → capture → save).
+   */
+  startPatternCapture(
+    label: MotionLabel,
+    onStage: (stage: 'prep' | 'recording' | 'done' | 'failed', remainingMs: number) => void,
+  ): void {
+    if (this.recordingTimer !== null) {
+      window.clearInterval(this.recordingTimer);
+      this.recordingTimer = null;
+    }
+    this.matcher.cancelRecording();
+
+    const source = this.getActiveMotionSource();
+    const prepMs = 850;
+    const captureMs = label === 'IDLE' ? 2200 : 1200;
+    const startMs = performance.now();
+    let recordingStarted = false;
+
+    this.audio.unlock();
+    onStage('prep', prepMs);
+
+    this.recordingTimer = window.setInterval(() => {
+      const elapsed = performance.now() - startMs;
+      if (elapsed < prepMs) {
+        onStage('prep', Math.max(0, prepMs - elapsed));
+        return;
+      }
+
+      if (!recordingStarted) {
+        recordingStarted = true;
+        this.matcher.startRecording(label, source);
+        this.joyCon.rumbleConfirm();
+        this.audio.playDodge();
+      }
+
+      const recElapsed = elapsed - prepMs;
+      if (recElapsed < captureMs) {
+        onStage('recording', Math.max(0, captureMs - recElapsed));
+        return;
+      }
+
+      if (this.recordingTimer !== null) {
+        window.clearInterval(this.recordingTimer);
+        this.recordingTimer = null;
+      }
+      const saved = this.matcher.finishRecording();
+      if (saved) {
+        this.audio.playCoin(5);
+        this.joyCon.rumbleSmash();
+        onStage('done', 0);
+      } else {
+        onStage('failed', 0);
+      }
+      this.emitHud();
+    }, 60);
+  }
+
+  private dispatchMotionAction(action: ActionType): void {
+    switch (action) {
+      case 'PUNCH_LEFT':
+        this.triggerPunch('left');
+        break;
+      case 'PUNCH_RIGHT':
+        this.triggerPunch('right');
+        break;
+      case 'JUMP':
+        this.tryJump();
+        break;
+      case 'DUCK':
+        this.dtwDuckTimer = 0.65;
+        this.input.setExternalDuckHeld(true);
+        break;
+      default:
+        break;
+    }
   }
 
   resume(): void {
@@ -287,6 +504,7 @@ export class GameEngine {
 
   private triggerPunch(side: PunchSide): void {
     this.punchTimer = PUNCH_WINDOW_SEC;
+    this.lastPunchSide = side;
     this.scene.triggerPunch(side);
     this.audio.playPunchSwing();
   }
@@ -450,6 +668,7 @@ export class GameEngine {
         const pts = 150 * this.combo;
         this.score += pts;
         this.audio.playSmash();
+        this.joyCon.rumbleSmash(this.lastPunchSide);
         this.scene.addShake(0.55);
         this.emitPopup(
           this.combo >= 3 ? `BUM! +${pts}  x${this.combo}` : `BUM! +${pts}`,
@@ -468,6 +687,7 @@ export class GameEngine {
         this.coinsCollected += 1;
         this.score += 25 * this.combo;
         this.audio.playCoin(this.combo);
+        this.joyCon.rumbleCoin();
       }
     }
 
@@ -479,6 +699,7 @@ export class GameEngine {
           this.scene.particles.spawnCrateSmash(LANE_X[obs.lane], 0, obs.z);
         }
       }
+      this.joyCon.rumbleHit();
       if (this.debugMode) {
         this.debugHits += outcome.damageCount;
         this.invulnTimer = 0.8;
@@ -498,6 +719,13 @@ export class GameEngine {
         if (this.lives <= 0) {
           this.handleGameOver();
         }
+      }
+    }
+
+    if (this.dtwDuckTimer > 0) {
+      this.dtwDuckTimer = Math.max(0, this.dtwDuckTimer - dt);
+      if (this.dtwDuckTimer <= 0 && !this.joyConDuckHeld.left && !this.joyConDuckHeld.right) {
+        this.input.setExternalDuckHeld(false);
       }
     }
 
@@ -560,6 +788,7 @@ export class GameEngine {
   }
 
   private emitHud(): void {
+    const jc = this.joyCon.getStatus();
     this.callbacks.onHudUpdate({
       phase: this.phase,
       mode: this.mode,
@@ -583,6 +812,11 @@ export class GameEngine {
       muted: this.audio.isMuted(),
       cameraActive: this.tracker.isRunning(),
       cameraStatusText: this.cameraStatusText,
+      joyConLeft: jc.leftConnected,
+      joyConRight: jc.rightConnected,
+      joyConStatusText: jc.statusText,
+      dtwEnabled: this.matcher.isEnabled(),
+      dtwTemplateCount: this.matcher.getTemplateCount(),
     });
   }
 
@@ -591,7 +825,12 @@ export class GameEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    if (this.recordingTimer !== null) {
+      window.clearInterval(this.recordingTimer);
+      this.recordingTimer = null;
+    }
     this.input.detach();
     this.tracker.dispose();
+    this.joyCon.dispose();
   }
 }

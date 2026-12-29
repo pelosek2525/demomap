@@ -32,6 +32,8 @@ async function bootstrap(): Promise<void> {
       const statusEl = document.getElementById('menu-cam-status');
       if (statusEl) statusEl.textContent = msg;
     },
+    onJoyConStatus: (status) => ui?.updateJoyConTelemetry(status),
+    onDtwMatch: (match, source) => ui?.updateDtwTelemetry(match, source),
   });
 
   ui = new UIController(engine);
