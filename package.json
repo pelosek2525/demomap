@@ -1,0 +1,25 @@
+{
+  "name": "subway-dash-fp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "copy-wasm": "node scripts/copy-mediapipe-wasm.mjs",
+    "postinstall": "npm run copy-wasm",
+    "dev": "npm run copy-wasm && vite --host 0.0.0.0 --port 5173",
+    "build": "npm run copy-wasm && tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6",
+    "vitest": "^3.2.4"
+  }
+}

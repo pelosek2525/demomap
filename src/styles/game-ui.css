@@ -1,0 +1,1045 @@
+/* ==========================================================================
+   Subway Dash FP — Handcrafted Arcade Game UI (Zero Tailwind)
+   Inspired by classic Subway Surfers skewed navy banners, glossy 3D extruded
+   buttons, heavy navy ink outlines, and bold outlined arcade typography.
+   ========================================================================== */
+
+:root {
+  --ink: #132238;
+  --ink-deep: #0b1626;
+  --navy: #193152;
+  --navy-soft: #22416b;
+  --white: #ffffff;
+  --gold: #ffc800;
+  --gold-hi: #ffe866;
+  --gold-shadow: #c78300;
+  --green: #53d62b;
+  --green-hi: #80f057;
+  --green-shadow: #278a12;
+  --blue: #28a8ff;
+  --blue-hi: #66c4ff;
+  --blue-shadow: #0d66b3;
+  --orange: #ff7a18;
+  --orange-hi: #ffa64d;
+  --orange-shadow: #b84400;
+  --red: #ff4757;
+  --red-hi: #ff7a85;
+  --red-shadow: #b01e2b;
+  --font-display: 'Rubik', sans-serif;
+  --font-ui: 'Fredoka', 'Rubik', sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #53b8ff;
+  font-family: var(--font-ui);
+  color: var(--white);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#canvas-mount {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+
+#canvas-mount canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ---------- Damage Edge Vignette ---------- */
+#damage-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+  opacity: 0;
+  box-shadow: inset 0 0 110px 42px rgba(255, 45, 58, 0.85);
+  transition: opacity 0.25s ease-out;
+}
+
+#damage-flash.is-flashing {
+  opacity: 1;
+  transition: opacity 0.04s ease-in;
+}
+
+/* ---------- Chunky Outlined Typography ---------- */
+.outlined-text {
+  text-shadow:
+    -2px -2px 0 var(--ink),
+    2px -2px 0 var(--ink),
+    -2px 2px 0 var(--ink),
+    2px 2px 0 var(--ink),
+    0 5px 0 var(--ink-deep);
+}
+
+/* ---------- 3D Glossy Extruded Arcade Buttons ---------- */
+.arc-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 24px;
+  border: 3.5px solid var(--ink);
+  border-radius: 16px;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 1.05rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
+  transform: skewX(-6deg) translateY(0);
+}
+
+/* Glossy top specular sheen */
+.arc-btn::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 6px;
+  right: 6px;
+  height: 44%;
+  border-radius: 10px 10px 50% 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.08));
+  pointer-events: none;
+}
+
+.arc-btn > * {
+  position: relative;
+  z-index: 1;
+  transform: skewX(6deg);
+}
+
+.arc-btn:hover {
+  filter: brightness(1.06);
+}
+
+.arc-btn:active {
+  transform: skewX(-6deg) translateY(4px);
+}
+
+.arc-btn-green {
+  background: linear-gradient(180deg, var(--green-hi) 0%, var(--green) 58%, #3cb519 100%);
+  color: var(--white);
+  box-shadow: 0 6px 0 var(--green-shadow), 0 9px 0 var(--ink), 0 12px 24px rgba(11, 22, 38, 0.35);
+  text-shadow: 0 3px 0 var(--ink), -1.5px -1.5px 0 var(--ink), 1.5px -1.5px 0 var(--ink), -1.5px 1.5px 0 var(--ink), 1.5px 1.5px 0 var(--ink);
+}
+.arc-btn-green:active {
+  box-shadow: 0 2px 0 var(--green-shadow), 0 5px 0 var(--ink);
+}
+
+.arc-btn-yellow {
+  background: linear-gradient(180deg, var(--gold-hi) 0%, var(--gold) 65%, #f0a800 100%);
+  color: var(--ink);
+  box-shadow: 0 6px 0 var(--gold-shadow), 0 9px 0 var(--ink), 0 10px 18px rgba(11, 22, 38, 0.3);
+}
+.arc-btn-yellow:active {
+  box-shadow: 0 2px 0 var(--gold-shadow), 0 5px 0 var(--ink);
+}
+
+.arc-btn-blue {
+  background: linear-gradient(180deg, var(--blue-hi) 0%, var(--blue) 62%, #118ce8 100%);
+  color: var(--white);
+  box-shadow: 0 6px 0 var(--blue-shadow), 0 9px 0 var(--ink), 0 10px 18px rgba(11, 22, 38, 0.3);
+  text-shadow: 0 2px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink), 1px 1px 0 var(--ink);
+}
+.arc-btn-blue:active {
+  box-shadow: 0 2px 0 var(--blue-shadow), 0 5px 0 var(--ink);
+}
+
+.arc-btn-red {
+  background: linear-gradient(180deg, var(--red-hi) 0%, var(--red) 62%, #e02d3e 100%);
+  color: var(--white);
+  box-shadow: 0 6px 0 var(--red-shadow), 0 9px 0 var(--ink), 0 10px 18px rgba(11, 22, 38, 0.3);
+  text-shadow: 0 2px 0 var(--ink);
+}
+.arc-btn-red:active {
+  box-shadow: 0 2px 0 var(--red-shadow), 0 5px 0 var(--ink);
+}
+
+.arc-btn-navy {
+  background: linear-gradient(180deg, #32578a 0%, var(--navy) 70%, #11243f 100%);
+  color: var(--white);
+  box-shadow: 0 6px 0 var(--ink-deep), 0 9px 0 var(--ink), 0 10px 18px rgba(11, 22, 38, 0.3);
+}
+.arc-btn-navy:active {
+  box-shadow: 0 2px 0 var(--ink-deep), 0 5px 0 var(--ink);
+}
+
+.btn-hero {
+  width: 100%;
+  padding: 16px 36px;
+  font-size: 1.75rem;
+  border-radius: 20px;
+}
+
+/* ---------- Square Icon HUD Buttons ---------- */
+.sq-btn {
+  width: 48px;
+  height: 48px;
+  border: 3.5px solid var(--ink);
+  border-radius: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.sq-btn::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  right: 3px;
+  height: 42%;
+  border-radius: 8px 8px 50% 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.05));
+  pointer-events: none;
+}
+
+.sq-btn svg {
+  position: relative;
+  z-index: 1;
+}
+
+.sq-btn:active {
+  transform: translateY(3px);
+}
+
+.sq-btn-yellow {
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+  box-shadow: 0 4px 0 var(--gold-shadow), 0 7px 0 var(--ink);
+}
+.sq-btn-blue {
+  background: linear-gradient(180deg, var(--blue-hi), var(--blue));
+  box-shadow: 0 4px 0 var(--blue-shadow), 0 7px 0 var(--ink);
+}
+.sq-btn-orange {
+  background: linear-gradient(180deg, var(--orange-hi), var(--orange));
+  box-shadow: 0 4px 0 var(--orange-shadow), 0 7px 0 var(--ink);
+}
+
+/* ---------- Overlay Screens ---------- */
+.overlay-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 20px;
+}
+
+#loading-overlay {
+  background: radial-gradient(circle at 50% 35%, #53bcff 0%, #1d73c9 100%);
+  z-index: 40;
+}
+
+#menu-overlay {
+  justify-content: space-between;
+  padding-top: clamp(28px, 6vh, 58px);
+  padding-bottom: clamp(24px, 5vh, 48px);
+  background: linear-gradient(180deg, rgba(16, 48, 86, 0.22) 0%, rgba(16, 48, 86, 0.04) 45%, rgba(11, 22, 38, 0.36) 100%);
+}
+
+#calib-overlay,
+#pause-overlay,
+#gameover-overlay {
+  background: rgba(11, 22, 38, 0.56);
+  backdrop-filter: blur(4px);
+}
+
+/* ---------- Tilted Street-Arcade Emblem Logo ---------- */
+.logo-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: rotate(-3deg);
+  filter: drop-shadow(0 10px 0 rgba(11, 22, 38, 0.55));
+}
+
+.logo-sticker,
+.logo-sub {
+  background: var(--red);
+  color: var(--white);
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 0.85rem;
+  letter-spacing: 0.1em;
+  padding: 4px 14px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  transform: rotate(2deg) translateY(8px);
+  z-index: 2;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.logo-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 0.88;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+}
+
+.logo-word-1 {
+  font-size: clamp(3.1rem, 8.2vw, 5.4rem);
+  color: var(--gold);
+  -webkit-text-stroke: 4px var(--ink);
+  paint-order: stroke fill;
+  text-shadow:
+    0 7px 0 var(--ink),
+    -3px -3px 0 var(--ink),
+    3px -3px 0 var(--ink),
+    -3px 3px 0 var(--ink),
+    3px 3px 0 var(--ink);
+}
+
+.logo-word-2 {
+  font-size: clamp(2.4rem, 6.2vw, 4.0rem);
+  color: var(--white);
+  -webkit-text-stroke: 3.5px var(--ink);
+  paint-order: stroke fill;
+  text-shadow:
+    0 6px 0 var(--blue-shadow),
+    0 10px 0 var(--ink),
+    -2.5px -2.5px 0 var(--ink),
+    2.5px -2.5px 0 var(--ink),
+    -2.5px 2.5px 0 var(--ink),
+    2.5px 2.5px 0 var(--ink);
+}
+
+/* ---------- Loading Bar ---------- */
+.loading-bar-wrap {
+  width: min(320px, 82vw);
+  height: 22px;
+  background: var(--ink-deep);
+  border: 3.5px solid var(--ink);
+  border-radius: 999px;
+  overflow: hidden;
+  transform: skewX(-8deg);
+  box-shadow: 0 5px 0 var(--ink);
+}
+
+.loading-bar-fill {
+  width: 60%;
+  height: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--gold),
+    var(--gold) 12px,
+    #ffe359 12px,
+    #ffe359 24px
+  );
+  animation: loadSlide 1.15s ease-in-out infinite alternate;
+}
+
+@keyframes loadSlide {
+  from { width: 22%; }
+  to { width: 92%; }
+}
+
+.loading-caption {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-style: italic;
+  font-size: 1.05rem;
+  text-shadow: 0 2px 0 var(--ink);
+}
+
+/* ---------- Main Menu Controls Panel ---------- */
+.menu-panel {
+  width: min(520px, 94vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px 20px;
+  background: linear-gradient(180deg, rgba(25, 49, 82, 0.94), rgba(16, 33, 56, 0.96));
+  border: 4px solid var(--ink);
+  border-radius: 22px;
+  box-shadow: 0 10px 0 var(--ink-deep), 0 18px 36px rgba(11, 22, 38, 0.45);
+}
+
+.panel-label {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 0.9rem;
+  letter-spacing: 0.12em;
+  color: var(--gold);
+  text-shadow: 0 2px 0 var(--ink);
+}
+
+.mode-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  width: 100%;
+}
+
+.mode-btn {
+  flex-direction: column;
+  padding: 12px 8px 10px;
+  gap: 3px;
+  font-size: 0.95rem;
+}
+
+.mode-btn small {
+  font-family: var(--font-ui);
+  font-style: normal;
+  font-size: 0.72rem;
+  opacity: 0.92;
+  letter-spacing: 0.02em;
+}
+
+.mode-btn.is-selected {
+  outline: 4px solid var(--gold);
+  outline-offset: 2px;
+  transform: skewX(-6deg) translateY(-2px);
+}
+
+.cam-status-line {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #cfe8ff;
+  text-align: center;
+  min-height: 1.2em;
+}
+
+.menu-best {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 0.95rem;
+  color: var(--gold);
+  letter-spacing: 0.08em;
+  text-shadow: 0 2px 0 var(--ink);
+}
+
+/* ---------- In-Game HUD ---------- */
+#hud {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+}
+
+.hud-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 16px 20px;
+  gap: 16px;
+}
+
+.hud-top-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.hearts-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+}
+
+.heart-icon {
+  width: 34px;
+  height: 34px;
+  filter: drop-shadow(0 3px 0 var(--ink));
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.heart-icon.is-lost {
+  opacity: 0.26;
+  transform: scale(0.8);
+  filter: grayscale(1);
+}
+
+.heart-icon.is-pop {
+  animation: heartShake 0.4s ease;
+}
+
+@keyframes heartShake {
+  0% { transform: scale(1.25) rotate(-12deg); }
+  35% { transform: scale(0.85) rotate(12deg); }
+  70% { transform: scale(1.1) rotate(-6deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+
+/* Classic Subway Surfers Skewed Banners */
+.score-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: linear-gradient(180deg, #1d3c66 0%, #132847 100%);
+  border: 3.5px solid var(--ink);
+  border-radius: 12px;
+  padding: 5px 14px;
+  transform: skewX(-10deg);
+  box-shadow: 0 5px 0 var(--ink-deep), 0 8px 18px rgba(11, 22, 38, 0.3);
+}
+
+.banner > * {
+  transform: skewX(10deg);
+}
+
+.banner-score {
+  padding: 6px 16px 6px 8px;
+}
+
+.combo-badge {
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+  color: var(--ink);
+  border: 2.5px solid var(--ink);
+  border-radius: 8px;
+  padding: 2px 9px;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 1rem;
+  box-shadow: 0 2px 0 var(--gold-shadow);
+}
+
+.combo-badge.is-hot {
+  background: linear-gradient(180deg, #ff9940, #ff4757);
+  color: var(--white);
+  box-shadow: 0 2px 0 var(--red-shadow);
+}
+
+.banner-num {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: clamp(1.55rem, 3vw, 2.15rem);
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: var(--white);
+  text-shadow: 0 3px 0 var(--ink);
+}
+
+.banner-sub-row {
+  display: flex;
+  gap: 8px;
+}
+
+.banner-coins,
+.banner-dist {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-style: italic;
+  font-size: 1.08rem;
+  padding: 4px 12px;
+}
+
+.banner-coins {
+  color: var(--gold-hi);
+}
+
+.coin-svg {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+/* ---------- Action Controls Strip (bottom-left) ---------- */
+.controls-strip {
+  position: fixed;
+  left: 18px;
+  bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 7px 14px;
+  background: rgba(19, 34, 56, 0.78);
+  border: 2.5px solid var(--ink);
+  border-radius: 12px;
+  transform: skewX(-6deg);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #e6f2ff;
+}
+
+.controls-strip > span {
+  transform: skewX(6deg);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.controls-strip kbd {
+  display: inline-block;
+  background: var(--gold);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 2px solid var(--ink);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+/* ---------- Action Popups (Center Comic Shouts) ---------- */
+#popup-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 16;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 16vh;
+  gap: 8px;
+}
+
+.action-popup {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: clamp(1.8rem, 4.2vw, 2.8rem);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  -webkit-text-stroke: 3px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 6px 0 var(--ink);
+  animation: popupBurst 0.85s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+}
+
+.popup-smash { color: var(--gold); }
+.popup-combo { color: #ff8e2b; }
+.popup-damage { color: #ff4757; }
+.popup-record { color: #66ff44; }
+.popup-coin { color: var(--gold-hi); }
+
+@keyframes popupBurst {
+  0% { opacity: 0; transform: scale(0.5) rotate(-6deg) translateY(16px); }
+  18% { opacity: 1; transform: scale(1.14) rotate(-3deg) translateY(0); }
+  75% { opacity: 1; transform: scale(1) rotate(-2deg) translateY(-14px); }
+  100% { opacity: 0; transform: scale(0.92) rotate(-1deg) translateY(-34px); }
+}
+
+/* ---------- Action Camera Viewfinder PiP ---------- */
+.cam-pip {
+  position: fixed;
+  right: 18px;
+  bottom: 16px;
+  width: 248px;
+  pointer-events: auto;
+  background: var(--navy);
+  border: 3.5px solid var(--ink);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 6px 0 var(--ink-deep), 0 12px 24px rgba(11, 22, 38, 0.45);
+}
+
+.cam-pip-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  background: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+}
+
+.cam-rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--white);
+}
+
+.rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 6px var(--red);
+  animation: recBlink 1.2s ease-in-out infinite;
+}
+
+@keyframes recBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.pip-mini-btn {
+  width: 22px;
+  height: 20px;
+  border: 2px solid var(--white);
+  border-radius: 5px;
+  background: var(--navy-soft);
+  color: var(--white);
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cam-pip-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: #0e1d33;
+}
+
+.cam-pip-frame canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.bracket {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-color: var(--gold);
+  border-style: solid;
+  pointer-events: none;
+}
+.b-tl { top: 8px; left: 8px; border-width: 3px 0 0 3px; }
+.b-tr { top: 8px; right: 8px; border-width: 3px 3px 0 0; }
+.b-bl { bottom: 8px; left: 8px; border-width: 0 0 3px 3px; }
+.b-br { bottom: 8px; right: 8px; border-width: 0 3px 3px 0; }
+
+/* ---------- Bolted Subway Signboard Cards (Calibration / Pause / Game Over) ---------- */
+.signboard {
+  position: relative;
+  background: linear-gradient(180deg, #1d3c66 0%, #132847 100%);
+  border: 4.5px solid var(--ink);
+  border-radius: 24px;
+  padding: 40px 26px 26px;
+  box-shadow: 0 10px 0 var(--ink-deep), 0 22px 48px rgba(11, 22, 38, 0.55);
+  max-width: 94vw;
+}
+
+.sign-ribbon {
+  position: absolute;
+  top: -24px;
+  left: 50%;
+  transform: translateX(-50%) skewX(-8deg) rotate(-1.5deg);
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 1.45rem;
+  letter-spacing: 0.05em;
+  padding: 7px 28px;
+  border: 4px solid var(--ink);
+  border-radius: 14px;
+  white-space: nowrap;
+  box-shadow: 0 5px 0 var(--gold-shadow), 0 8px 0 var(--ink);
+}
+
+.sign-ribbon-blue {
+  background: linear-gradient(180deg, var(--blue-hi), var(--blue));
+  color: var(--white);
+  box-shadow: 0 5px 0 var(--blue-shadow), 0 8px 0 var(--ink);
+  text-shadow: 0 2px 0 var(--ink);
+}
+
+.sign-ribbon-red {
+  background: linear-gradient(180deg, var(--red-hi), var(--red));
+  color: var(--white);
+  box-shadow: 0 5px 0 var(--red-shadow), 0 8px 0 var(--ink);
+  text-shadow: 0 2px 0 var(--ink);
+}
+
+/* ---------- Calibration Board ---------- */
+.calib-board {
+  width: min(860px, 95vw);
+}
+
+.calib-body {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 20px;
+  align-items: center;
+}
+
+.calib-cam-wrap {
+  position: relative;
+  border: 4px solid var(--ink);
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0b1626;
+  aspect-ratio: 4 / 3;
+}
+
+.calib-cam-wrap canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.calib-prog-bar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 34px;
+  height: 12px;
+  background: rgba(11, 22, 38, 0.85);
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.calib-prog-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--gold), var(--green));
+  transition: width 0.08s linear;
+}
+
+.calib-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 6px 10px;
+  background: rgba(19, 34, 56, 0.88);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-align: center;
+  color: var(--gold-hi);
+}
+
+.calib-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.calib-mode-tag {
+  align-self: flex-start;
+  background: var(--blue);
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  padding: 4px 12px;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 0.85rem;
+  transform: skewX(-8deg);
+}
+
+.calib-tip {
+  font-size: 0.9rem;
+  line-height: 1.35;
+  color: #dbeeff;
+  font-weight: 600;
+}
+
+.stamp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.stamp {
+  background: #0e1e36;
+  border: 3px solid var(--ink);
+  border-radius: 11px;
+  padding: 9px 10px;
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 0.86rem;
+  color: #6b88b0;
+  transform: skewX(-6deg);
+  transition: all 0.14s ease;
+}
+
+.stamp-wide {
+  grid-column: span 2;
+}
+
+.stamp.is-ok {
+  background: linear-gradient(180deg, var(--green-hi), var(--green));
+  color: var(--white);
+  border-color: var(--ink);
+  text-shadow: 0 2px 0 var(--ink);
+  box-shadow: 0 3px 0 var(--green-shadow);
+  transform: skewX(-6deg) scale(1.03);
+}
+
+.calib-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.calib-actions .arc-btn {
+  padding: 11px 16px;
+  font-size: 0.95rem;
+}
+
+/* ---------- Pause Board ---------- */
+.pause-board {
+  width: min(340px, 90vw);
+}
+
+.pause-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ---------- Game Over Board ---------- */
+.gameover-board {
+  width: min(440px, 92vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.go-record-badge {
+  background: linear-gradient(180deg, var(--green-hi), var(--green));
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  padding: 4px 16px;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 0.95rem;
+  text-shadow: 0 2px 0 var(--ink);
+  transform: rotate(-2deg);
+}
+
+.go-score-big {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: clamp(2.8rem, 7vw, 4rem);
+  line-height: 1;
+  color: var(--gold);
+  -webkit-text-stroke: 3.5px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 6px 0 var(--ink);
+}
+
+.go-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  width: 100%;
+}
+
+.go-stat {
+  background: #0f2038;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: skewX(-5deg);
+}
+
+.go-stat-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #8eb2db;
+}
+
+.go-stat-val {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 1.3rem;
+  color: var(--white);
+}
+
+.go-gold { color: var(--gold); }
+.go-orange { color: var(--orange-hi); }
+
+.go-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.go-sub-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+.go-sub-actions .arc-btn {
+  flex: 1;
+  padding: 11px 12px;
+  font-size: 0.9rem;
+}
+
+/* ---------- Responsive Tweaks ---------- */
+@media (max-width: 720px) {
+  .calib-body {
+    grid-template-columns: 1fr;
+  }
+  .mode-row {
+    gap: 8px;
+  }
+  .cam-pip {
+    width: 168px;
+  }
+  .controls-strip {
+    display: none;
+  }
+  .hud-top {
+    padding: 12px;
+  }
+}

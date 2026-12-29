@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23132238'/%3E%3Ccircle cx='16' cy='16' r='10' fill='%23ffc800'/%3E%3Cpolygon points='16,9 21,16 16,23 11,16' fill='%23ff4757'/%3E%3C/svg%3E"
+    />
+    <title>Subway Dash FP — Demo z první osoby</title>
+    <meta
+      name="description"
+      content="3D nekonečný runner z první osoby ve stylu Subway Surfers ovládaný webkamerou pomocí Google MediaPipe kostry. Režim ve stoje, vsedě i klávesnice."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Rubik:ital,wght@0,700;0,800;1,800;1,900&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Live Three.js 3D Viewport -->
+      <div id="canvas-mount" aria-label="3D herní svět metra"></div>
+
+      <!-- Subtle red damage edge vignette -->
+      <div id="damage-flash" aria-hidden="true"></div>
+
+      <!-- Center Comic / Graffiti Action Popups -->
+      <div id="popup-layer" aria-live="polite"></div>
+
+      <!-- In-Game HUD -->
+      <div id="hud" class="hidden" aria-hidden="true">
+        <div class="hud-top">
+          <div class="hud-top-left">
+            <button id="btn-pause" class="sq-btn sq-btn-yellow" type="button" title="Pauza (P / Esc)" aria-label="Pauza">
+              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                <rect x="5" y="4" width="5" height="16" rx="1.6" fill="#132238" />
+                <rect x="14" y="4" width="5" height="16" rx="1.6" fill="#132238" />
+              </svg>
+            </button>
+            <button id="btn-mute" class="sq-btn sq-btn-blue" type="button" title="Zvuk" aria-label="Přepnout zvuk">
+              <svg id="icon-sound-on" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <path d="M4 9h4l5-4v14l-5-4H4z" fill="#fff" stroke="#132238" stroke-width="2" stroke-linejoin="round" />
+                <path d="M16.5 8.5c1.6 1.6 1.6 5.4 0 7M19.5 6c2.8 2.8 2.8 9.2 0 12" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" />
+              </svg>
+              <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <path d="M4 9h4l5-4v14l-5-4H4z" fill="#fff" stroke="#132238" stroke-width="2" stroke-linejoin="round" />
+                <path d="M16 9l5 6M21 9l-5 6" stroke="#ffdf5d" stroke-width="2.8" stroke-linecap="round" />
+              </svg>
+            </button>
+            <button id="btn-hud-calib" class="sq-btn sq-btn-orange hidden" type="button" title="Překalibrovat (C)" aria-label="Překalibrovat">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <circle cx="12" cy="12" r="5" fill="none" stroke="#fff" stroke-width="2.4" />
+                <path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="#fff" stroke-width="2.6" stroke-linecap="round" />
+              </svg>
+            </button>
+
+            <div class="hearts-row" id="hearts-row" aria-label="Životy"></div>
+          </div>
+
+          <div class="hud-top-right">
+            <div class="score-stack">
+              <div class="banner banner-score">
+                <span class="combo-badge" id="hud-combo">x1</span>
+                <span class="banner-num" id="hud-score">000000</span>
+              </div>
+              <div class="banner-sub-row">
+                <div class="banner banner-coins">
+                  <svg class="coin-svg" viewBox="0 0 28 28" aria-hidden="true">
+                    <circle cx="14" cy="14" r="12" fill="#ffc800" stroke="#132238" stroke-width="3" />
+                    <circle cx="14" cy="14" r="8" fill="#ffe66d" stroke="#d98a00" stroke-width="1.8" />
+                    <polygon points="14,7.5 18,14 14,20.5 10,14" fill="#ffc800" stroke="#b56c00" stroke-width="1.2" />
+                  </svg>
+                  <span id="hud-coins">0</span>
+                </div>
+                <div class="banner banner-dist">
+                  <span id="hud-dist">0 m</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtle key hints pill in bottom-left when playing keyboard mode -->
+        <div class="controls-strip" id="controls-strip">
+          <span><kbd>A</kbd><kbd>D</kbd> úhyb</span>
+          <span><kbd>W</kbd>/<kbd>Space</kbd> skok</span>
+          <span><kbd>S</kbd> podřep</span>
+          <span><kbd>J</kbd><kbd>K</kbd>/klik rána</span>
+        </div>
+
+        <!-- Action Camera Viewfinder PiP (bottom-right) -->
+        <div class="cam-pip hidden" id="cam-pip">
+          <div class="cam-pip-bar">
+            <span class="cam-rec"><span class="rec-dot"></span>CAM</span>
+            <button id="btn-pip-toggle" class="pip-mini-btn" type="button" title="Skrýt/zobrazit kameru">−</button>
+          </div>
+          <div class="cam-pip-frame" id="cam-pip-frame">
+            <canvas id="hud-cam-canvas" width="320" height="240"></canvas>
+            <span class="bracket b-tl"></span>
+            <span class="bracket b-tr"></span>
+            <span class="bracket b-bl"></span>
+            <span class="bracket b-br"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Loading Overlay (brief while GLBs + WebP PBR textures load) -->
+      <div id="loading-overlay" class="overlay-screen">
+        <div class="logo-lockup">
+          <div class="logo-sub">METRO RUNNER DEMO</div>
+          <h1 class="logo-title">
+            <span class="logo-word-1">SUBWAY</span>
+            <span class="logo-word-2">DASH FP</span>
+          </h1>
+        </div>
+        <div class="loading-bar-wrap">
+          <div class="loading-bar-fill"></div>
+        </div>
+        <div class="loading-caption" id="loading-caption">Načítám 3D modely metra…</div>
+      </div>
+
+      <!-- Main Menu Overlay floating over live 3D gliding tracks -->
+      <div id="menu-overlay" class="overlay-screen hidden">
+        <div class="logo-lockup logo-menu">
+          <div class="logo-sticker">POHYBOVÉ DEMO</div>
+          <h1 class="logo-title">
+            <span class="logo-word-1">SUBWAY</span>
+            <span class="logo-word-2">DASH FP</span>
+          </h1>
+        </div>
+
+        <div class="menu-panel">
+          <div class="panel-label">VYBER OVLÁDÁNÍ</div>
+          <div class="mode-row">
+            <button id="btn-mode-standing" class="arc-btn arc-btn-blue mode-btn" type="button" data-mode="standing">
+              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                <circle cx="12" cy="4.5" r="2.5" fill="#fff" />
+                <path d="M12 8v6M8 10l4-1.5L16 10M10 21l2-7 2 7" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+              </svg>
+              <span>STOJÍM</span>
+              <small>1,5–2,5 m</small>
+            </button>
+
+            <button id="btn-mode-seated" class="arc-btn arc-btn-yellow mode-btn" type="button" data-mode="seated">
+              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                <circle cx="12" cy="5" r="2.5" fill="#132238" />
+                <path d="M12 8.5v5.5h5v6M8.5 11.5l3.5-2 3.5 2M7 18h6" stroke="#132238" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+              </svg>
+              <span>SEDÍM</span>
+              <small>U stolu</small>
+            </button>
+
+            <button id="btn-mode-keyboard" class="arc-btn arc-btn-navy mode-btn is-selected" type="button" data-mode="keyboard">
+              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                <rect x="2.5" y="6" width="19" height="12" rx="2.5" fill="none" stroke="#fff" stroke-width="2.2" />
+                <path d="M6.5 10h2M10.5 10h3M15.5 10h2M7.5 14h9" stroke="#fff" stroke-width="2.2" stroke-linecap="round" />
+              </svg>
+              <span>KLÁVESNICE</span>
+              <small>Bez kamery</small>
+            </button>
+          </div>
+
+          <div class="cam-status-line" id="menu-cam-status">Klávesnice aktivní — šipky/WASD + F/klik pro ránu</div>
+
+          <button id="btn-play" class="arc-btn arc-btn-green btn-hero" type="button">
+            <span>BĚŽET!</span>
+          </button>
+
+          <div class="menu-best" id="menu-best">REKORD: 0</div>
+        </div>
+      </div>
+
+      <!-- Calibration Overlay with live MediaPipe 33-point skeleton -->
+      <div id="calib-overlay" class="overlay-screen hidden">
+        <div class="signboard calib-board">
+          <div class="sign-ribbon">KALIBRACE KAMERY</div>
+          <div class="calib-body">
+            <div class="calib-cam-wrap">
+              <canvas id="calib-cam-canvas" width="480" height="360"></canvas>
+              <span class="bracket b-tl"></span>
+              <span class="bracket b-tr"></span>
+              <span class="bracket b-bl"></span>
+              <span class="bracket b-br"></span>
+              <div class="calib-prog-bar">
+                <div class="calib-prog-fill" id="calib-prog-fill"></div>
+              </div>
+              <div class="calib-hint" id="calib-hint">Stoupni si nebo sedni rovně doprostřed…</div>
+            </div>
+
+            <div class="calib-side">
+              <div class="calib-mode-tag" id="calib-mode-tag">REŽIM: SEDÍM</div>
+              <p class="calib-tip" id="calib-tip">
+                Vyzkoušej pohyby před startem — štítky se rozsvítí zeleně:
+              </p>
+
+              <div class="stamp-grid">
+                <div class="stamp" id="stamp-left">← VLEVO</div>
+                <div class="stamp" id="stamp-right">VPRAVO →</div>
+                <div class="stamp" id="stamp-jump">↑ SKOK</div>
+                <div class="stamp" id="stamp-duck">↓ PODŘEP</div>
+                <div class="stamp stamp-wide" id="stamp-punch">RÁNA! (LEVÁ / PRAVÁ)</div>
+              </div>
+
+              <div class="calib-actions">
+                <button id="btn-recalib" class="arc-btn arc-btn-yellow" type="button">ZNOVU KALIBROVAT</button>
+                <button id="btn-calib-start" class="arc-btn arc-btn-green" type="button">BĚŽET!</button>
+                <button id="btn-calib-back" class="arc-btn arc-btn-navy" type="button">ZPĚT</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="pause-overlay" class="overlay-screen hidden">
+        <div class="signboard pause-board">
+          <div class="sign-ribbon sign-ribbon-blue">PAUZA</div>
+          <div class="pause-actions">
+            <button id="btn-resume" class="arc-btn arc-btn-green" type="button">POKRAČOVAT</button>
+            <button id="btn-pause-calib" class="arc-btn arc-btn-yellow hidden" type="button">PŘEKALIBROVAT</button>
+            <button id="btn-pause-restart" class="arc-btn arc-btn-blue" type="button">ZNOVU</button>
+            <button id="btn-pause-menu" class="arc-btn arc-btn-red" type="button">MENU</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Signboard -->
+      <div id="gameover-overlay" class="overlay-screen hidden">
+        <div class="signboard gameover-board">
+          <div class="sign-ribbon sign-ribbon-red">KONEC BĚHU!</div>
+          <div class="go-record-badge hidden" id="go-record-badge">★ NOVÝ REKORD! ★</div>
+          <div class="go-score-big" id="go-score">0</div>
+          <div class="go-stats">
+            <div class="go-stat">
+              <span class="go-stat-label">VZDÁLENOST</span>
+              <span class="go-stat-val" id="go-dist">0 m</span>
+            </div>
+            <div class="go-stat">
+              <span class="go-stat-label">ŽETONY</span>
+              <span class="go-stat-val go-gold" id="go-coins">0</span>
+            </div>
+            <div class="go-stat">
+              <span class="go-stat-label">ROZBITÉ</span>
+              <span class="go-stat-val go-orange" id="go-smashed">0</span>
+            </div>
+            <div class="go-stat">
+              <span class="go-stat-label">REKORD</span>
+              <span class="go-stat-val" id="go-best">0</span>
+            </div>
+          </div>
+          <div class="go-actions">
+            <button id="btn-retry" class="arc-btn arc-btn-green btn-hero" type="button">ZNOVU!</button>
+            <div class="go-sub-actions">
+              <button id="btn-go-calib" class="arc-btn arc-btn-yellow hidden" type="button">PŘEKALIBROVAT</button>
+              <button id="btn-go-menu" class="arc-btn arc-btn-blue" type="button">MENU</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
