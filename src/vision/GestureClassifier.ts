@@ -1,51 +1,76 @@
 import {
   ActionType,
   CalibrationProfile,
+  GestureDebugMetrics,
   GestureEvent,
   GestureSnapshot,
+  HandPointerState,
   Lane,
   NormalizedLandmark,
   POSE_LANDMARK,
   PoseFrame,
+  PunchSide,
   TrackingMode,
 } from '../types';
 
 export interface GestureConfig {
   emaAlpha: number;
+  wristEmaAlpha: number;
+  restBaselineAlpha: number;
+  pointerEmaAlpha: number;
   calibrationMinSamples: number;
   calibrationDurationMs: number;
   jumpCooldownMs: number;
   punchCooldownMs: number;
+  pauseHoldMs: number;
+  pauseCooldownMs: number;
+  // Sideways lane thresholds (preserved verbatim — user confirmed these work well!)
   standingLaneEnter: number;
   standingLaneExit: number;
   seatedLaneEnter: number;
   seatedLaneExit: number;
+  // Forgiving jump thresholds
   standingJumpThreshold: number;
+  standingJumpLowThreshold: number;
   standingJumpVelocity: number;
   seatedJumpThreshold: number;
+  seatedJumpLowThreshold: number;
+  seatedJumpVelocity: number;
+  // Duck thresholds
   standingDuckThreshold: number;
   seatedDuckThreshold: number;
-  punchDepthVelocityThreshold: number;
-  punchExtensionAngleDeg: number;
 }
 
 export const DEFAULT_GESTURE_CONFIG: GestureConfig = {
   emaAlpha: 0.38,
+  wristEmaAlpha: 0.72,
+  restBaselineAlpha: 0.04,
+  pointerEmaAlpha: 0.28,
   calibrationMinSamples: 10,
   calibrationDurationMs: 1500,
-  jumpCooldownMs: 550,
-  punchCooldownMs: 360,
+  jumpCooldownMs: 520,
+  punchCooldownMs: 320,
+  pauseHoldMs: 1000,
+  pauseCooldownMs: 1800,
   standingLaneEnter: 0.46,
   standingLaneExit: 0.23,
   seatedLaneEnter: 0.28,
   seatedLaneExit: 0.14,
-  standingJumpThreshold: 0.24,
-  standingJumpVelocity: 0.16,
-  seatedJumpThreshold: 0.18,
+  standingJumpThreshold: 0.15,
+  standingJumpLowThreshold: 0.07,
+  standingJumpVelocity: 0.40,
+  seatedJumpThreshold: 0.12,
+  seatedJumpLowThreshold: 0.06,
+  seatedJumpVelocity: 0.32,
   standingDuckThreshold: 0.30,
   seatedDuckThreshold: 0.22,
-  punchDepthVelocityThreshold: -0.9, // meters/sec toward camera (negative Z delta)
-  punchExtensionAngleDeg: 132,
+};
+
+const INACTIVE_POINTER: HandPointerState = {
+  active: false,
+  x: 0.5,
+  y: 0.5,
+  side: 'right',
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -82,18 +107,32 @@ export function computeJointAngleDeg(
   return (Math.acos(cosAngle) * 180) / Math.PI;
 }
 
-interface SmoothedState {
+interface TorsoSmoothed {
   centerX: number;
   shoulderY: number;
   noseY: number;
   shoulderWidth: number;
   leftWristRelZ: number;
   rightWristRelZ: number;
-  leftWristX: number;
-  rightWristX: number;
-  leftWristY: number;
-  rightWristY: number;
   timestampMs: number;
+}
+
+interface WristFastState {
+  initialized: boolean;
+  wRelZ: number | null;
+  iRelZ: number;
+  x: number;
+  y: number;
+  prevWRelZ: number | null;
+  prevIRelZ: number;
+  prevX: number | null;
+  prevY: number | null;
+  restWRelZ: number | null;
+  restIRelZ: number;
+  armed: boolean;
+  lastPunchAt: number;
+  score: number;
+  vis: number;
 }
 
 interface CalibrationAccumulator {
@@ -107,26 +146,54 @@ interface CalibrationAccumulator {
   count: number;
 }
 
+function makeWristState(): WristFastState {
+  return {
+    initialized: false,
+    wRelZ: null,
+    iRelZ: 0,
+    x: 0.5,
+    y: 0.6,
+    prevWRelZ: null,
+    prevIRelZ: 0,
+    prevX: null,
+    prevY: null,
+    restWRelZ: null,
+    restIRelZ: 0,
+    armed: true,
+    lastPunchAt: -10_000,
+    score: 0,
+    vis: 0,
+  };
+}
+
 export class GestureClassifier {
   private mode: Exclude<TrackingMode, 'keyboard'> = 'seated';
   private readonly cfg: GestureConfig;
   private profile: CalibrationProfile | null = null;
   private calAcc: CalibrationAccumulator | null = null;
 
-  private smoothed: SmoothedState | null = null;
+  private smoothed: TorsoSmoothed | null = null;
   private prevShoulderY: number | null = null;
-  private prevLeftWristRelZ: number | null = null;
-  private prevRightWristRelZ: number | null = null;
-  private prevLeftWristX: number | null = null;
-  private prevRightWristX: number | null = null;
+  private prevNoseY: number | null = null;
   private prevTimestampMs: number | null = null;
+
+  private leftWrist: WristFastState = makeWristState();
+  private rightWrist: WristFastState = makeWristState();
 
   private currentLane: Lane = 0;
   private lastJumpAt = -10_000;
-  private lastLeftPunchAt = -10_000;
-  private lastRightPunchAt = -10_000;
   private lastAction: ActionType | null = null;
   private lastActionAt = -10_000;
+
+  // Remote pause hold state (T-pose or crossed-arms X)
+  private pauseHoldMs = 0;
+  private lastPauseAt = -10_000;
+
+  // Air hand pointer smoothed state
+  private pointerX = 0.5;
+  private pointerY = 0.5;
+  private pointerSide: PunchSide = 'right';
+  private pointerActive = false;
 
   constructor(mode: Exclude<TrackingMode, 'keyboard'> = 'seated', cfg: Partial<GestureConfig> = {}) {
     this.mode = mode;
@@ -179,15 +246,16 @@ export class GestureClassifier {
   private resetTrackingState(): void {
     this.smoothed = null;
     this.prevShoulderY = null;
-    this.prevLeftWristRelZ = null;
-    this.prevRightWristRelZ = null;
-    this.prevLeftWristX = null;
-    this.prevRightWristX = null;
+    this.prevNoseY = null;
     this.prevTimestampMs = null;
+    this.leftWrist = makeWristState();
+    this.rightWrist = makeWristState();
     this.currentLane = 0;
+    this.pauseHoldMs = 0;
+    this.pointerActive = false;
   }
 
-  private extractMetrics(frame: PoseFrame): SmoothedState | null {
+  private extractTorsoMetrics(frame: PoseFrame): TorsoSmoothed | null {
     const lm = frame.landmarks;
     if (lm.length < 25) return null;
 
@@ -235,15 +303,11 @@ export class GestureClassifier {
       shoulderWidth,
       leftWristRelZ,
       rightWristRelZ,
-      leftWristX: lWrist ? mirrorX(lWrist.x) : lsX,
-      rightWristX: rWrist ? mirrorX(rWrist.x) : rsX,
-      leftWristY: lWrist ? lWrist.y : lShoulder.y,
-      rightWristY: rWrist ? rWrist.y : rShoulder.y,
       timestampMs: frame.timestampMs,
     };
   }
 
-  private smooth(raw: SmoothedState): SmoothedState {
+  private smoothTorso(raw: TorsoSmoothed): TorsoSmoothed {
     if (!this.smoothed) {
       this.smoothed = { ...raw };
       return this.smoothed;
@@ -257,10 +321,6 @@ export class GestureClassifier {
       shoulderWidth: this.smoothed.shoulderWidth * inv + raw.shoulderWidth * a,
       leftWristRelZ: this.smoothed.leftWristRelZ * inv + raw.leftWristRelZ * a,
       rightWristRelZ: this.smoothed.rightWristRelZ * inv + raw.rightWristRelZ * a,
-      leftWristX: this.smoothed.leftWristX * inv + raw.leftWristX * a,
-      rightWristX: this.smoothed.rightWristX * inv + raw.rightWristX * a,
-      leftWristY: this.smoothed.leftWristY * inv + raw.leftWristY * a,
-      rightWristY: this.smoothed.rightWristY * inv + raw.rightWristY * a,
       timestampMs: raw.timestampMs,
     };
     return this.smoothed;
@@ -283,13 +343,12 @@ export class GestureClassifier {
     this.currentLane = 0;
   }
 
-  /**
-   * Process a single PoseFrame and return current gesture state + discrete events.
-   */
   processFrame(frame: PoseFrame | null): GestureSnapshot {
     const events: GestureEvent[] = [];
 
     if (!frame || frame.landmarks.length < 25) {
+      this.pauseHoldMs = Math.max(0, this.pauseHoldMs - 120);
+      this.pointerActive = false;
       return {
         hasPose: false,
         confidence: 0,
@@ -302,11 +361,15 @@ export class GestureClassifier {
         lastActionAt: this.lastActionAt,
         events,
         normalizedOffsetX: 0,
+        pauseHoldProgress: clamp(this.pauseHoldMs / this.cfg.pauseHoldMs, 0, 1),
+        pointer: INACTIVE_POINTER,
       };
     }
 
-    const raw = this.extractMetrics(frame);
+    const raw = this.extractTorsoMetrics(frame);
     if (!raw) {
+      this.pauseHoldMs = Math.max(0, this.pauseHoldMs - 120);
+      this.pointerActive = false;
       return {
         hasPose: false,
         confidence: 0.15,
@@ -319,6 +382,8 @@ export class GestureClassifier {
         lastActionAt: this.lastActionAt,
         events,
         normalizedOffsetX: 0,
+        pauseHoldProgress: clamp(this.pauseHoldMs / this.cfg.pauseHoldMs, 0, 1),
+        pointer: INACTIVE_POINTER,
       };
     }
 
@@ -330,7 +395,18 @@ export class GestureClassifier {
       1,
     );
 
-    const s = this.smooth(raw);
+    const s = this.smoothTorso(raw);
+    const dtSec = this.prevTimestampMs !== null
+      ? Math.max(0.008, Math.min(0.25, (s.timestampMs - this.prevTimestampMs) / 1000))
+      : 1 / 30;
+    const dtMs = dtSec * 1000;
+
+    // Update fast wrist states early so calibration finishes with clean live pointers too
+    this.updateFastWrist(this.leftWrist, frame, POSE_LANDMARK.LEFT_SHOULDER, POSE_LANDMARK.LEFT_WRIST, s.shoulderWidth);
+    this.updateFastWrist(this.rightWrist, frame, POSE_LANDMARK.RIGHT_SHOULDER, POSE_LANDMARK.RIGHT_WRIST, s.shoulderWidth);
+
+    // Update Air Hand Pointer regardless of calibration state so hands-free menus always feel instant!
+    const pointer = this.updateAirPointer(s.shoulderY, s.shoulderWidth);
 
     // Calibration accumulation
     if (this.calAcc) {
@@ -343,7 +419,9 @@ export class GestureClassifier {
       this.calAcc.count += 1;
 
       const elapsed = frame.timestampMs - this.calAcc.startedAtMs;
-      const done = elapsed >= this.cfg.calibrationDurationMs && this.calAcc.count >= this.cfg.calibrationMinSamples;
+      const done =
+        elapsed >= this.cfg.calibrationDurationMs &&
+        this.calAcc.count >= this.cfg.calibrationMinSamples;
       if (done) {
         this.finishCalibration();
       } else {
@@ -367,6 +445,8 @@ export class GestureClassifier {
           lastActionAt: this.lastActionAt,
           events,
           normalizedOffsetX: 0,
+          pauseHoldProgress: 0,
+          pointer,
         };
       }
     }
@@ -385,13 +465,10 @@ export class GestureClassifier {
       };
     }
 
-    const dtSec = this.prevTimestampMs !== null
-      ? Math.max(0.008, (s.timestampMs - this.prevTimestampMs) / 1000)
-      : 1 / 30;
     const sw = this.profile.shoulderWidth;
     const offsetXNorm = (s.centerX - this.profile.neutralCenterX) / sw;
 
-    // 1. Lane detection with hysteresis (prevents jitter between lanes)
+    // 1. Lane detection with hysteresis (UNCHANGED — confirmed working well!)
     const enterThr = this.mode === 'standing' ? this.cfg.standingLaneEnter : this.cfg.seatedLaneEnter;
     const exitThr = this.mode === 'standing' ? this.cfg.standingLaneExit : this.cfg.seatedLaneExit;
     const prevLane = this.currentLane;
@@ -414,31 +491,61 @@ export class GestureClassifier {
       this.emit(events, eventType, s.timestampMs, nextLane);
     }
 
-    // 2. Duck / crouch detection (sustained state)
-    const isDucking = this.mode === 'standing'
-      ? (s.shoulderY - this.profile.neutralShoulderY) > this.cfg.standingDuckThreshold * sw
-      : (s.noseY - this.profile.neutralNoseY) > this.cfg.seatedDuckThreshold * sw;
+    // 2. Remote PAUSE gesture (hold Crossed Arms X OR T-Pose for 1.0s)
+    const isPausePose = this.checkPausePose(frame, s.shoulderY, s.noseY, sw);
+    if (isPausePose) {
+      this.pauseHoldMs = Math.min(this.cfg.pauseHoldMs, this.pauseHoldMs + dtMs);
+      if (
+        this.pauseHoldMs >= this.cfg.pauseHoldMs &&
+        s.timestampMs - this.lastPauseAt >= this.cfg.pauseCooldownMs
+      ) {
+        this.lastPauseAt = s.timestampMs;
+        this.pauseHoldMs = 0;
+        this.emit(events, 'PAUSE_GESTURE', s.timestampMs);
+      }
+    } else {
+      this.pauseHoldMs = Math.max(0, this.pauseHoldMs - dtMs * 2.5);
+    }
+    const pauseHoldProgress = clamp(this.pauseHoldMs / this.cfg.pauseHoldMs, 0, 1);
 
-    // 3. Jump detection (with cooldown)
+    // 3. Duck / crouch detection (sustained state)
+    const duckGainNorm = this.mode === 'standing'
+      ? (s.shoulderY - this.profile.neutralShoulderY) / sw
+      : (s.noseY - this.profile.neutralNoseY) / sw;
+    const isDucking = this.mode === 'standing'
+      ? duckGainNorm > this.cfg.standingDuckThreshold
+      : duckGainNorm > this.cfg.seatedDuckThreshold;
+
+    // 4. Forgiving Jump detection (removed strict standing velocity AND-trap!)
     const shoulderVelY = this.prevShoulderY !== null ? (s.shoulderY - this.prevShoulderY) / dtSec : 0;
+    const noseVelY = this.prevNoseY !== null ? (s.noseY - this.prevNoseY) / dtSec : 0;
+    const jumpGainNorm = this.mode === 'standing'
+      ? (this.profile.neutralShoulderY - s.shoulderY) / sw
+      : (this.profile.neutralNoseY - s.noseY) / sw;
+
+    const lWristLm = frame.landmarks[POSE_LANDMARK.LEFT_WRIST];
+    const rWristLm = frame.landmarks[POSE_LANDMARK.RIGHT_WRIST];
+    const bothHandsAboveNose =
+      !isPausePose &&
+      isVisible(lWristLm, 0.30) &&
+      isVisible(rWristLm, 0.30) &&
+      lWristLm.y < s.noseY &&
+      rWristLm.y < s.noseY;
+
     const canJump = s.timestampMs - this.lastJumpAt >= this.cfg.jumpCooldownMs;
-    if (canJump && !isDucking) {
+    if (canJump && !isDucking && !isPausePose) {
       let triggeredJump = false;
       if (this.mode === 'standing') {
-        const heightGain = this.profile.neutralShoulderY - s.shoulderY;
         triggeredJump =
-          heightGain > this.cfg.standingJumpThreshold * sw &&
-          shoulderVelY < -this.cfg.standingJumpVelocity * sw;
+          jumpGainNorm > this.cfg.standingJumpThreshold ||
+          (jumpGainNorm > this.cfg.standingJumpLowThreshold &&
+            shoulderVelY < -this.cfg.standingJumpVelocity * sw);
       } else {
-        const noseGain = this.profile.neutralNoseY - s.noseY;
-        const lWrist = frame.landmarks[POSE_LANDMARK.LEFT_WRIST];
-        const rWrist = frame.landmarks[POSE_LANDMARK.RIGHT_WRIST];
-        const bothHandsUp =
-          isVisible(lWrist, 0.35) &&
-          isVisible(rWrist, 0.35) &&
-          s.leftWristY < s.noseY - 0.05 * sw &&
-          s.rightWristY < s.noseY - 0.05 * sw;
-        triggeredJump = noseGain > this.cfg.seatedJumpThreshold * sw || bothHandsUp;
+        triggeredJump =
+          jumpGainNorm > this.cfg.seatedJumpThreshold ||
+          (jumpGainNorm > this.cfg.seatedJumpLowThreshold &&
+            noseVelY < -this.cfg.seatedJumpVelocity * sw) ||
+          bothHandsAboveNose;
       }
       if (triggeredJump) {
         this.lastJumpAt = s.timestampMs;
@@ -446,43 +553,42 @@ export class GestureClassifier {
       }
     }
 
-    // 4. Punch detection (left & right hands independently)
-    // In mirrored view, MediaPipe LEFT/RIGHT indices stay anatomically fixed on the person.
-    // Because the video is mirrored like looking in a mirror, a player's physical right arm
-    // is rendered on the right side of the canvas and corresponds to RIGHT_WRIST in BlazePose.
+    // 5. Overhauled Punch detection (works reliably on real monocular webcams!)
+    const blockPunches = bothHandsAboveNose || isPausePose;
     this.detectPunchSide(
       'left',
-      frame,
-      s,
-      dtSec,
+      this.leftWrist,
+      s.shoulderY,
+      s.noseY,
       sw,
+      dtSec,
+      s.timestampMs,
+      blockPunches,
       events,
-      POSE_LANDMARK.LEFT_SHOULDER,
-      POSE_LANDMARK.LEFT_ELBOW,
-      POSE_LANDMARK.LEFT_WRIST,
-      s.leftWristRelZ,
-      this.prevLeftWristRelZ,
-      this.profile.leftWristRelZ,
-      s.leftWristX,
-      this.prevLeftWristX,
     );
-
     this.detectPunchSide(
       'right',
-      frame,
-      s,
-      dtSec,
+      this.rightWrist,
+      s.shoulderY,
+      s.noseY,
       sw,
+      dtSec,
+      s.timestampMs,
+      blockPunches,
       events,
-      POSE_LANDMARK.RIGHT_SHOULDER,
-      POSE_LANDMARK.RIGHT_ELBOW,
-      POSE_LANDMARK.RIGHT_WRIST,
-      s.rightWristRelZ,
-      this.prevRightWristRelZ,
-      this.profile.rightWristRelZ,
-      s.rightWristX,
-      this.prevRightWristX,
     );
+
+    const debugMetrics: GestureDebugMetrics = {
+      offsetXNorm,
+      jumpGainNorm,
+      duckGainNorm,
+      leftWorldRelZ: this.leftWrist.wRelZ ?? this.leftWrist.iRelZ,
+      rightWorldRelZ: this.rightWrist.wRelZ ?? this.rightWrist.iRelZ,
+      leftPunchScore: this.leftWrist.score,
+      rightPunchScore: this.rightWrist.score,
+      leftWristVis: this.leftWrist.vis,
+      rightWristVis: this.rightWrist.vis,
+    };
 
     this.updatePrevState(s);
 
@@ -498,60 +604,218 @@ export class GestureClassifier {
       lastActionAt: this.lastActionAt,
       events,
       normalizedOffsetX: clamp(offsetXNorm / enterThr, -1.5, 1.5),
+      pauseHoldProgress,
+      pointer,
+      debugMetrics,
     };
   }
 
-  private detectPunchSide(
-    side: 'left' | 'right',
+  private updateFastWrist(
+    ws: WristFastState,
     frame: PoseFrame,
-    s: SmoothedState,
-    dtSec: number,
-    sw: number,
-    events: GestureEvent[],
     shoulderIdx: number,
-    elbowIdx: number,
     wristIdx: number,
-    currRelZ: number,
-    prevRelZ: number | null,
-    neutralRelZ: number,
-    currWristX: number,
-    prevWristX: number | null,
+    sw: number,
   ): void {
-    const lastAt = side === 'left' ? this.lastLeftPunchAt : this.lastRightPunchAt;
-    if (s.timestampMs - lastAt < this.cfg.punchCooldownMs) return;
-
     const lm = frame.landmarks;
-    const wl = frame.worldLandmarks && frame.worldLandmarks.length > wristIdx ? frame.worldLandmarks : lm;
     const shoulder = lm[shoulderIdx];
-    const elbow = lm[elbowIdx];
     const wrist = lm[wristIdx];
-    if (!isVisible(shoulder, 0.35) || !isVisible(elbow, 0.3) || !isVisible(wrist, 0.3)) return;
+    ws.vis = wrist?.visibility ?? 0.9;
 
-    // Require wrist roughly between chest and head height (avoid hip swings / walking arms)
-    const wristNearPunchZone = wrist.y < shoulder.y + sw * 0.65 && wrist.y > s.noseY - sw * 0.55;
-    if (!wristNearPunchZone) return;
+    if (!shoulder || !wrist) return;
 
-    const angle = computeJointAngleDeg(wl[shoulderIdx], wl[elbowIdx], wl[wristIdx]);
-    const depthVel = prevRelZ !== null ? (currRelZ - prevRelZ) / dtSec : 0;
-    const forwardReach = neutralRelZ - currRelZ;
-    const wristLatSpeed = prevWristX !== null ? Math.abs(currWristX - prevWristX) / dtSec : 0;
+    const rawX = mirrorX(wrist.x);
+    const rawY = wrist.y;
+    const rawIRelZ = (wrist.z - shoulder.z) / sw;
 
-    // Trigger when arm snaps forward in depth OR straightens sharply with forward extension
-    const sharpForwardThrust =
-      depthVel < this.cfg.punchDepthVelocityThreshold &&
-      forwardReach > 0.08 &&
-      angle >= this.cfg.punchExtensionAngleDeg - 15;
+    const wl = frame.worldLandmarks && frame.worldLandmarks.length > wristIdx ? frame.worldLandmarks : null;
+    const rawWRelZ = wl ? wl[wristIdx].z - wl[shoulderIdx].z : null;
 
-    const clearExtendedPunch =
-      angle >= this.cfg.punchExtensionAngleDeg + 14 &&
-      forwardReach > 0.14 &&
-      wristLatSpeed < 2.2;
-
-    if (sharpForwardThrust || clearExtendedPunch) {
-      if (side === 'left') this.lastLeftPunchAt = s.timestampMs;
-      else this.lastRightPunchAt = s.timestampMs;
-      this.emit(events, side === 'left' ? 'PUNCH_LEFT' : 'PUNCH_RIGHT', s.timestampMs, undefined, clamp(forwardReach * 3, 0.6, 1.4));
+    if (!ws.initialized) {
+      ws.initialized = true;
+      ws.x = rawX;
+      ws.y = rawY;
+      ws.prevX = rawX;
+      ws.prevY = rawY;
+      ws.iRelZ = rawIRelZ;
+      ws.prevIRelZ = rawIRelZ;
+      ws.wRelZ = rawWRelZ;
+      ws.prevWRelZ = rawWRelZ;
+      ws.restIRelZ = rawIRelZ;
+      ws.restWRelZ = rawWRelZ;
+      return;
     }
+
+    ws.prevWRelZ = ws.wRelZ;
+    ws.prevIRelZ = ws.iRelZ;
+    ws.prevX = ws.x;
+    ws.prevY = ws.y;
+
+    const a = this.cfg.wristEmaAlpha;
+    const inv = 1 - a;
+    ws.x = ws.x * inv + rawX * a;
+    ws.y = ws.y * inv + rawY * a;
+    ws.iRelZ = ws.iRelZ * inv + rawIRelZ * a;
+    if (rawWRelZ !== null) {
+      ws.wRelZ = ws.wRelZ !== null ? ws.wRelZ * inv + rawWRelZ * a : rawWRelZ;
+      if (ws.restWRelZ === null) ws.restWRelZ = ws.wRelZ;
+    } else {
+      ws.wRelZ = null;
+    }
+  }
+
+  private detectPunchSide(
+    side: PunchSide,
+    ws: WristFastState,
+    shoulderY: number,
+    noseY: number,
+    sw: number,
+    dtSec: number,
+    timestampMs: number,
+    blocked: boolean,
+    events: GestureEvent[],
+  ): void {
+    // Only require wrist visibility — NEVER gate on elbow (monocular cameras occlude elbows during straight punches!)
+    if (ws.vis < 0.22) {
+      ws.score = 0;
+      return;
+    }
+
+    // Generous vertical punch zone (waist-up through slightly above head)
+    const inStrikeZone = ws.y < shoulderY + sw * 1.05 && ws.y > noseY - sw * 0.75;
+    if (!inStrikeZone || blocked) {
+      ws.score = 0;
+      ws.armed = true;
+      return;
+    }
+
+    const wRelZVel = ws.wRelZ !== null && ws.prevWRelZ !== null ? (ws.wRelZ - ws.prevWRelZ) / dtSec : 0;
+    const iRelZVel = ws.prevIRelZ !== null ? (ws.iRelZ - ws.prevIRelZ) / dtSec : 0;
+    const speed2D =
+      ws.prevX !== null && ws.prevY !== null
+        ? Math.hypot(ws.x - ws.prevX, ws.y - ws.prevY) / dtSec
+        : 0;
+
+    const wDrop = ws.wRelZ !== null && ws.restWRelZ !== null ? ws.restWRelZ - ws.wRelZ : 0;
+    const iDrop = ws.restIRelZ - ws.iRelZ;
+
+    // 3 independent webcam-reliable punch signatures
+    const triggerWorldZ =
+      ws.wRelZ !== null && ws.wRelZ < -0.22 && (wRelZVel < -0.30 || wDrop > 0.10);
+    const triggerImageZ =
+      ws.iRelZ < -0.34 && (iRelZVel < -0.50 || iDrop > 0.18);
+    const trigger2DSpeed =
+      speed2D > 1.65 * sw && ws.y < shoulderY + sw * 0.70;
+
+    // Compute normalized 0..1.5 live punch meter score for Calibration & Debug Mode
+    const worldScore = ws.wRelZ !== null ? clamp((-ws.wRelZ) / 0.24, 0, 1.3) : 0;
+    const imageScore = clamp((-ws.iRelZ) / 0.36, 0, 1.3);
+    const speedScore = clamp(speed2D / (1.65 * sw), 0, 1.5);
+    ws.score = Math.max(worldScore * 0.85, imageScore * 0.8, speedScore);
+
+    // Re-arm hysteresis once fist eases back OR cooldown passes
+    const retracted = (ws.wRelZ === null || ws.wRelZ > -0.18) && ws.iRelZ > -0.28 && speed2D < 1.1 * sw;
+    const cooldownOk = timestampMs - ws.lastPunchAt >= this.cfg.punchCooldownMs;
+    if (retracted && cooldownOk) {
+      ws.armed = true;
+    }
+
+    const fired = (triggerWorldZ || triggerImageZ || trigger2DSpeed) && cooldownOk && ws.armed;
+    if (fired) {
+      ws.lastPunchAt = timestampMs;
+      ws.armed = false;
+      ws.score = 1.4;
+      const strength = clamp(Math.max(wDrop * 4, iDrop * 2.5, speedScore), 0.7, 1.5);
+      this.emit(events, side === 'left' ? 'PUNCH_LEFT' : 'PUNCH_RIGHT', timestampMs, undefined, strength);
+    } else if (!triggerWorldZ && !triggerImageZ && !trigger2DSpeed) {
+      // Slow rolling rest baseline (only adapts while hand is at rest!)
+      const b = this.cfg.restBaselineAlpha;
+      const invB = 1 - b;
+      ws.restIRelZ = ws.restIRelZ * invB + ws.iRelZ * b;
+      if (ws.wRelZ !== null) {
+        ws.restWRelZ = ws.restWRelZ !== null ? ws.restWRelZ * invB + ws.wRelZ * b : ws.wRelZ;
+      }
+    }
+  }
+
+  private checkPausePose(frame: PoseFrame, shoulderY: number, noseY: number, sw: number): boolean {
+    const lWrist = frame.landmarks[POSE_LANDMARK.LEFT_WRIST];
+    const rWrist = frame.landmarks[POSE_LANDMARK.RIGHT_WRIST];
+    if (!isVisible(lWrist, 0.25) || !isVisible(rWrist, 0.25)) return false;
+
+    const lx = mirrorX(lWrist.x);
+    const rx = mirrorX(rWrist.x);
+    const ly = lWrist.y;
+    const ry = rWrist.y;
+    const wristDist = Math.hypot(lx - rx, ly - ry);
+    const avgY = (ly + ry) * 0.5;
+
+    // Crossed Arms (X over chest)
+    const isCrossedX =
+      wristDist < 0.45 * sw &&
+      avgY > noseY &&
+      avgY < shoulderY + 0.65 * sw;
+
+    // T-Pose (both arms stretched wide at shoulder height)
+    const isTPose =
+      Math.abs(rx - lx) > 2.25 * sw &&
+      Math.abs(ly - shoulderY) < 0.55 * sw &&
+      Math.abs(ry - shoulderY) < 0.55 * sw;
+
+    return isCrossedX || isTPose;
+  }
+
+  private updateAirPointer(shoulderY: number, sw: number): HandPointerState {
+    const thresholdY = shoulderY + 0.55 * sw;
+    const leftUp = this.leftWrist.vis >= 0.30 && this.leftWrist.y < thresholdY;
+    const rightUp = this.rightWrist.vis >= 0.30 && this.rightWrist.y < thresholdY;
+
+    if (!leftUp && !rightUp) {
+      this.pointerActive = false;
+      return {
+        active: false,
+        x: this.pointerX,
+        y: this.pointerY,
+        side: this.pointerSide,
+      };
+    }
+
+    let chosenSide: PunchSide;
+    if (leftUp && !rightUp) chosenSide = 'left';
+    else if (rightUp && !leftUp) chosenSide = 'right';
+    else {
+      // Both raised: prefer higher hand with slight stickiness to prevent cursor jumping
+      const margin = 0.04;
+      if (this.pointerSide === 'left') {
+        chosenSide = this.rightWrist.y + margin < this.leftWrist.y ? 'right' : 'left';
+      } else {
+        chosenSide = this.leftWrist.y + margin < this.rightWrist.y ? 'left' : 'right';
+      }
+    }
+
+    const active = chosenSide === 'left' ? this.leftWrist : this.rightWrist;
+    // Map ergonomic hand zone [0.18..0.82] x [0.16..0.76] to full viewport [0.02..0.98]
+    const targetX = clamp((active.x - 0.18) / (0.82 - 0.18), 0.02, 0.98);
+    const targetY = clamp((active.y - 0.16) / (0.76 - 0.16), 0.02, 0.98);
+
+    if (!this.pointerActive) {
+      this.pointerX = targetX;
+      this.pointerY = targetY;
+    } else {
+      const a = this.cfg.pointerEmaAlpha;
+      const inv = 1 - a;
+      this.pointerX = this.pointerX * inv + targetX * a;
+      this.pointerY = this.pointerY * inv + targetY * a;
+    }
+
+    this.pointerActive = true;
+    this.pointerSide = chosenSide;
+    return {
+      active: true,
+      x: this.pointerX,
+      y: this.pointerY,
+      side: chosenSide,
+    };
   }
 
   private emit(
@@ -566,12 +830,9 @@ export class GestureClassifier {
     events.push({ type, timestampMs, lane, strength });
   }
 
-  private updatePrevState(s: SmoothedState): void {
+  private updatePrevState(s: TorsoSmoothed): void {
     this.prevShoulderY = s.shoulderY;
-    this.prevLeftWristRelZ = s.leftWristRelZ;
-    this.prevRightWristRelZ = s.rightWristRelZ;
-    this.prevLeftWristX = s.leftWristX;
-    this.prevRightWristX = s.rightWristX;
+    this.prevNoseY = s.noseY;
     this.prevTimestampMs = s.timestampMs;
   }
 

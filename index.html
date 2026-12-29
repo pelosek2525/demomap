@@ -31,11 +31,20 @@
       <!-- Center Comic / Graffiti Action Popups -->
       <div id="popup-layer" aria-live="polite"></div>
 
+      <!-- Hands-free Pause Hold Ring (T-pose or Crossed Arms X) -->
+      <div id="pause-hold-ring" class="pause-hold-ring hidden" aria-hidden="true">
+        <svg viewBox="0 0 88 88" width="88" height="88">
+          <circle cx="44" cy="44" r="36" class="hold-bg" />
+          <circle cx="44" cy="44" r="36" class="hold-fg" id="pause-hold-fg" />
+        </svg>
+        <div class="hold-label">PAUZA…</div>
+      </div>
+
       <!-- In-Game HUD -->
       <div id="hud" class="hidden" aria-hidden="true">
         <div class="hud-top">
           <div class="hud-top-left">
-            <button id="btn-pause" class="sq-btn sq-btn-yellow" type="button" title="Pauza (P / Esc)" aria-label="Pauza">
+            <button id="btn-pause" class="sq-btn sq-btn-yellow" type="button" title="Pauza (P / Esc / ruce do X nebo T)" aria-label="Pauza">
               <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
                 <rect x="5" y="4" width="5" height="16" rx="1.6" fill="#132238" />
                 <rect x="14" y="4" width="5" height="16" rx="1.6" fill="#132238" />
@@ -57,8 +66,12 @@
                 <path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="#fff" stroke-width="2.6" stroke-linecap="round" />
               </svg>
             </button>
+            <button id="btn-hud-debug" class="sq-btn sq-btn-navy sq-btn-text" type="button" title="Debug mód bez smrti (G / F2)" aria-label="Přepnout debug mód">
+              <span>DBG</span>
+            </button>
 
             <div class="hearts-row" id="hearts-row" aria-label="Životy"></div>
+            <div class="godmode-badge hidden" id="godmode-badge">∞ BEZ SMRTI</div>
           </div>
 
           <div class="hud-top-right">
@@ -84,12 +97,50 @@
           </div>
         </div>
 
+        <!-- Debug Telemetry Panel (mid-left when Debug Mode is active) -->
+        <aside class="debug-panel hidden" id="debug-panel" aria-label="Debug telemetrie">
+          <div class="dbg-head">
+            <span>DEBUG TELEMETRIE</span>
+            <span class="dbg-hits" id="dbg-hits">ZÁSAHY: 0</span>
+          </div>
+          <div class="dbg-speed-row">
+            <button id="btn-spd-down" class="dbg-step-btn" type="button" title="Zpomalit ([)">−</button>
+            <span class="dbg-speed-val" id="dbg-speed">8.2 m/s (1.0×)</span>
+            <button id="btn-spd-up" class="dbg-step-btn" type="button" title="Zrychlit (])">+</button>
+          </div>
+          <div class="dbg-meters">
+            <div class="dbg-meter">
+              <span class="dbg-lbl">PRUH</span>
+              <div class="dbg-bar dbg-bar-center"><div class="dbg-fill dbg-fill-blue" id="dbg-bar-lane"></div></div>
+            </div>
+            <div class="dbg-meter">
+              <span class="dbg-lbl">SKOK</span>
+              <div class="dbg-bar"><div class="dbg-fill dbg-fill-green" id="dbg-bar-jump"></div></div>
+            </div>
+            <div class="dbg-meter">
+              <span class="dbg-lbl">LEVÁ PĚST</span>
+              <div class="dbg-bar"><div class="dbg-fill dbg-fill-orange" id="dbg-bar-punch-l"></div></div>
+            </div>
+            <div class="dbg-meter">
+              <span class="dbg-lbl">PRAVÁ PĚST</span>
+              <div class="dbg-bar"><div class="dbg-fill dbg-fill-orange" id="dbg-bar-punch-r"></div></div>
+            </div>
+          </div>
+          <div class="dbg-last" id="dbg-last">AKCE: —</div>
+        </aside>
+
         <!-- Subtle key hints pill in bottom-left when playing keyboard mode -->
         <div class="controls-strip" id="controls-strip">
           <span><kbd>A</kbd><kbd>D</kbd> úhyb</span>
           <span><kbd>W</kbd>/<kbd>Space</kbd> skok</span>
           <span><kbd>S</kbd> podřep</span>
           <span><kbd>J</kbd><kbd>K</kbd>/klik rána</span>
+          <span><kbd>G</kbd> debug</span>
+        </div>
+
+        <!-- Subtle remote pause hint when camera is active -->
+        <div class="controls-strip hidden" id="cam-pause-hint">
+          <span>⏸ Ruce do <b>X</b> nebo <b>T</b> (1 s) = pauza</span>
         </div>
 
         <!-- Action Camera Viewfinder PiP (bottom-right) -->
@@ -166,11 +217,18 @@
 
           <div class="cam-status-line" id="menu-cam-status">Klávesnice aktivní — šipky/WASD + F/klik pro ránu</div>
 
+          <button id="btn-menu-debug" class="arc-btn arc-btn-navy btn-debug-toggle" type="button">
+            <span>DEBUG MÓD (BEZ SMRTI): VYP</span>
+          </button>
+
           <button id="btn-play" class="arc-btn arc-btn-green btn-hero" type="button">
             <span>BĚŽET!</span>
           </button>
 
-          <div class="menu-best" id="menu-best">REKORD: 0</div>
+          <div class="menu-footer-row">
+            <div class="menu-best" id="menu-best">REKORD: 0</div>
+            <div class="remote-hint hidden" id="menu-remote-hint">✋ Namiř rukou na tlačítko (1 s)</div>
+          </div>
         </div>
       </div>
 
@@ -205,10 +263,23 @@
                 <div class="stamp stamp-wide" id="stamp-punch">RÁNA! (LEVÁ / PRAVÁ)</div>
               </div>
 
+              <div class="calib-punch-meters" aria-label="Citlivost pěstí">
+                <div class="dbg-meter">
+                  <span class="dbg-lbl">L</span>
+                  <div class="dbg-bar"><div class="dbg-fill dbg-fill-orange" id="calib-punch-l"></div></div>
+                </div>
+                <div class="dbg-meter">
+                  <span class="dbg-lbl">P</span>
+                  <div class="dbg-bar"><div class="dbg-fill dbg-fill-orange" id="calib-punch-r"></div></div>
+                </div>
+              </div>
+
+              <div class="remote-hint">✋ Na dálku: namiř rukou na tlačítko (1 s) · Pauza: ruce do X / T</div>
+
               <div class="calib-actions">
-                <button id="btn-recalib" class="arc-btn arc-btn-yellow" type="button">ZNOVU KALIBROVAT</button>
-                <button id="btn-calib-start" class="arc-btn arc-btn-green" type="button">BĚŽET!</button>
-                <button id="btn-calib-back" class="arc-btn arc-btn-navy" type="button">ZPĚT</button>
+                <button id="btn-recalib" class="arc-btn arc-btn-yellow" type="button"><span>ZNOVU KALIBROVAT</span></button>
+                <button id="btn-calib-start" class="arc-btn arc-btn-green" type="button"><span>BĚŽET!</span></button>
+                <button id="btn-calib-back" class="arc-btn arc-btn-navy" type="button"><span>ZPĚT</span></button>
               </div>
             </div>
           </div>
@@ -220,11 +291,12 @@
         <div class="signboard pause-board">
           <div class="sign-ribbon sign-ribbon-blue">PAUZA</div>
           <div class="pause-actions">
-            <button id="btn-resume" class="arc-btn arc-btn-green" type="button">POKRAČOVAT</button>
-            <button id="btn-pause-calib" class="arc-btn arc-btn-yellow hidden" type="button">PŘEKALIBROVAT</button>
-            <button id="btn-pause-restart" class="arc-btn arc-btn-blue" type="button">ZNOVU</button>
-            <button id="btn-pause-menu" class="arc-btn arc-btn-red" type="button">MENU</button>
+            <button id="btn-resume" class="arc-btn arc-btn-green" type="button"><span>POKRAČOVAT</span></button>
+            <button id="btn-pause-calib" class="arc-btn arc-btn-yellow hidden" type="button"><span>PŘEKALIBROVAT</span></button>
+            <button id="btn-pause-restart" class="arc-btn arc-btn-blue" type="button"><span>ZNOVU</span></button>
+            <button id="btn-pause-menu" class="arc-btn arc-btn-red" type="button"><span>MENU</span></button>
           </div>
+          <div class="remote-hint hidden" id="pause-remote-hint">✋ Namiř rukou na tlačítko (1 s)</div>
         </div>
       </div>
 
@@ -253,13 +325,23 @@
             </div>
           </div>
           <div class="go-actions">
-            <button id="btn-retry" class="arc-btn arc-btn-green btn-hero" type="button">ZNOVU!</button>
+            <button id="btn-retry" class="arc-btn arc-btn-green btn-hero" type="button"><span>ZNOVU!</span></button>
             <div class="go-sub-actions">
-              <button id="btn-go-calib" class="arc-btn arc-btn-yellow hidden" type="button">PŘEKALIBROVAT</button>
-              <button id="btn-go-menu" class="arc-btn arc-btn-blue" type="button">MENU</button>
+              <button id="btn-go-calib" class="arc-btn arc-btn-yellow hidden" type="button"><span>PŘEKALIBROVAT</span></button>
+              <button id="btn-go-menu" class="arc-btn arc-btn-blue" type="button"><span>MENU</span></button>
             </div>
           </div>
+          <div class="remote-hint hidden" id="go-remote-hint">✋ Namiř rukou na tlačítko (1 s)</div>
         </div>
+      </div>
+
+      <!-- Floating Hands-Free Air Hand Cursor (above all overlays) -->
+      <div id="hand-cursor" class="hand-cursor hidden" aria-hidden="true">
+        <svg viewBox="0 0 56 56" width="56" height="56">
+          <circle cx="28" cy="28" r="22" class="hc-bg" />
+          <circle cx="28" cy="28" r="22" class="hc-ring" id="hand-cursor-ring" />
+          <circle cx="28" cy="28" r="7" class="hc-dot" />
+        </svg>
       </div>
     </div>
 

@@ -1043,3 +1043,300 @@ body,
     padding: 12px;
   }
 }
+
+/* ---------- Debug Mode Controls, Telemetry Panel & Hands-Free Air Cursor ---------- */
+.sq-btn-navy {
+  background: linear-gradient(180deg, #32578a, var(--navy));
+  box-shadow: 0 4px 0 var(--ink-deep), 0 7px 0 var(--ink);
+  color: var(--white);
+}
+.sq-btn-navy.is-debug-on {
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+  color: var(--ink);
+  box-shadow: 0 4px 0 var(--gold-shadow), 0 7px 0 var(--ink);
+}
+.sq-btn-text span {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+}
+
+.btn-debug-toggle {
+  width: 100%;
+  padding: 9px 16px;
+  font-size: 0.88rem;
+}
+.btn-debug-toggle.is-debug-on {
+  background: linear-gradient(180deg, var(--gold-hi) 0%, var(--gold) 65%, #f0a800 100%);
+  color: var(--ink);
+  box-shadow: 0 5px 0 var(--gold-shadow), 0 8px 0 var(--ink);
+}
+
+.menu-footer-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.remote-hint {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 0.78rem;
+  color: #ffe885;
+  text-align: center;
+  text-shadow: 0 2px 0 var(--ink);
+}
+
+.godmode-badge {
+  margin-left: 8px;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  padding: 5px 12px;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 0.9rem;
+  letter-spacing: 0.05em;
+  transform: skewX(-8deg);
+  box-shadow: 0 4px 0 var(--gold-shadow), 0 6px 0 var(--ink);
+}
+
+.popup-dodge {
+  color: #53e8ff;
+}
+
+/* Mid-left Debug Telemetry Panel */
+.debug-panel {
+  position: fixed;
+  left: 18px;
+  top: 84px;
+  width: 236px;
+  pointer-events: auto;
+  background: rgba(15, 31, 56, 0.92);
+  border: 3.5px solid var(--ink);
+  border-radius: 14px;
+  padding: 10px 12px;
+  box-shadow: 0 6px 0 var(--ink-deep);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dbg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+}
+
+.dbg-hits {
+  color: #ff9c9c;
+}
+
+.dbg-speed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: #0c1a30;
+  border: 2.5px solid var(--ink);
+  border-radius: 10px;
+  padding: 4px 6px;
+}
+
+.dbg-step-btn {
+  width: 28px;
+  height: 26px;
+  border: 2.5px solid var(--ink);
+  border-radius: 7px;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 0 var(--gold-shadow);
+}
+.dbg-step-btn:active {
+  transform: translateY(2px);
+}
+
+.dbg-speed-val {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.78rem;
+  color: var(--white);
+}
+
+.dbg-meters {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dbg-meter {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  align-items: center;
+  gap: 6px;
+}
+
+.calib-punch-meters .dbg-meter {
+  grid-template-columns: 16px 1fr;
+}
+
+.calib-punch-meters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.dbg-lbl {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.65rem;
+  color: #b7d3f5;
+  letter-spacing: 0.04em;
+}
+
+.dbg-bar {
+  height: 10px;
+  background: #0b1626;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.dbg-fill {
+  height: 100%;
+  width: 0%;
+  transition: width 0.06s linear;
+}
+.dbg-fill-blue { background: var(--blue); }
+.dbg-fill-green { background: var(--green); }
+.dbg-fill-orange { background: linear-gradient(90deg, var(--gold), var(--orange)); }
+
+.dbg-last {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-style: italic;
+  font-size: 0.72rem;
+  color: #53e8ff;
+  text-align: center;
+}
+
+/* Hands-free Pause Hold Ring (center screen during gameplay) */
+.pause-hold-ring {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 18;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.pause-hold-ring svg {
+  transform: rotate(-90deg);
+  filter: drop-shadow(0 4px 0 rgba(19, 34, 56, 0.7));
+}
+
+.hold-bg {
+  fill: rgba(19, 34, 56, 0.72);
+  stroke: rgba(255, 255, 255, 0.25);
+  stroke-width: 8;
+}
+
+.hold-fg {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 8;
+  stroke-linecap: round;
+}
+
+.hold-label {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 1rem;
+  color: var(--gold);
+  -webkit-text-stroke: 2px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 var(--ink);
+}
+
+/* Floating Hands-Free Air Hand Cursor */
+.hand-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 56px;
+  height: 56px;
+  margin-left: -28px;
+  margin-top: -28px;
+  pointer-events: none;
+  z-index: 60;
+  will-change: transform;
+  transition: opacity 0.12s ease;
+}
+
+.hand-cursor svg {
+  transform: rotate(-90deg);
+  filter: drop-shadow(0 4px 6px rgba(11, 22, 38, 0.55));
+}
+
+.hc-bg {
+  fill: rgba(19, 34, 56, 0.35);
+  stroke: rgba(255, 255, 255, 0.7);
+  stroke-width: 3;
+}
+
+.hc-ring {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.hc-dot {
+  fill: var(--white);
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.hand-cursor.is-clicked .hc-dot {
+  fill: var(--green-hi);
+  transform-origin: center;
+}
+
+.is-hand-hover {
+  outline: 4px solid var(--gold) !important;
+  outline-offset: 3px;
+  filter: brightness(1.14) !important;
+}
+
+@media (max-width: 720px) {
+  .debug-panel {
+    width: 196px;
+    top: 76px;
+    left: 10px;
+  }
+}

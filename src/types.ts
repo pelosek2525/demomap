@@ -24,7 +24,8 @@ export type ActionType =
   | 'JUMP'
   | 'DUCK'
   | 'PUNCH_LEFT'
-  | 'PUNCH_RIGHT';
+  | 'PUNCH_RIGHT'
+  | 'PAUSE_GESTURE';
 
 export interface NormalizedLandmark {
   x: number;
@@ -57,6 +58,25 @@ export interface GestureEvent {
   strength?: number;
 }
 
+export interface GestureDebugMetrics {
+  offsetXNorm: number;
+  jumpGainNorm: number;
+  duckGainNorm: number;
+  leftWorldRelZ: number;
+  rightWorldRelZ: number;
+  leftPunchScore: number; // 0..1.5 proximity to punch threshold
+  rightPunchScore: number; // 0..1.5 proximity to punch threshold
+  leftWristVis: number;
+  rightWristVis: number;
+}
+
+export interface HandPointerState {
+  active: boolean; // true when a hand is raised into pointer zone
+  x: number; // normalized 0..1 mirrored viewport X
+  y: number; // normalized 0..1 viewport Y
+  side: PunchSide;
+}
+
 export interface GestureSnapshot {
   hasPose: boolean;
   confidence: number;
@@ -69,6 +89,9 @@ export interface GestureSnapshot {
   lastActionAt: number;
   events: GestureEvent[];
   normalizedOffsetX: number;
+  pauseHoldProgress: number; // 0..1 while holding T-pose or crossed-arms X
+  pointer: HandPointerState;
+  debugMetrics?: GestureDebugMetrics;
 }
 
 export interface ObstacleData {
@@ -128,6 +151,9 @@ export interface HudSnapshot {
   lives: number;
   maxLives: number;
   speed: number;
+  speedMultiplier: number;
+  debugMode: boolean;
+  debugHits: number;
   zone: ZoneType;
   lane: Lane;
   isDucking: boolean;

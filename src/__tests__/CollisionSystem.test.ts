@@ -15,11 +15,11 @@ function makePlayer(overrides: Partial<PlayerCollisionState> = {}): PlayerCollis
 }
 
 describe('CollisionSystem', () => {
-  it('clears LOW_BARRIER when jumping high enough and hits when grounded', () => {
+  it('clears LOW_BARRIER with forgiving jump clearance (feetY = 0.7) and hits when grounded', () => {
     const obsA: ObstacleData[] = [
       { id: 1, type: 'LOW_BARRIER', lane: 0, z: 0, length: 1, speed: 0, variant: 0, smashed: false, hitPlayer: false },
     ];
-    const jumpingOutcome = resolveCollisions(makePlayer({ feetY: 1.2 }), obsA, []);
+    const jumpingOutcome = resolveCollisions(makePlayer({ feetY: 0.7 }), obsA, []);
     expect(jumpingOutcome.tookDamage).toBe(false);
 
     const obsB: ObstacleData[] = [
@@ -42,14 +42,23 @@ describe('CollisionSystem', () => {
     expect(resolveCollisions(makePlayer({ isDucking: false }), obsStand, []).tookDamage).toBe(true);
   });
 
-  it('smashes BREAKABLE crate within forward punch window without taking damage', () => {
+  it('smashes BREAKABLE crate within extended forward punch reach (-8.0m) without damage', () => {
     const crate: ObstacleData[] = [
-      { id: 10, type: 'BREAKABLE', lane: 0, z: -4.2, length: 1.4, speed: 0, variant: 0, smashed: false, hitPlayer: false },
+      { id: 10, type: 'BREAKABLE', lane: 0, z: -8.0, length: 1.4, speed: 0, variant: 0, smashed: false, hitPlayer: false },
     ];
-    const outcome = resolveCollisions(makePlayer({ punchTimer: 0.25 }), crate, []);
+    const outcome = resolveCollisions(makePlayer({ punchTimer: 0.35 }), crate, []);
     expect(outcome.smashedIds).toEqual([10]);
     expect(outcome.tookDamage).toBe(false);
     expect(crate[0].smashed).toBe(true);
+  });
+
+  it('allows vaulting over BREAKABLE crate when jumping high enough (feetY = 1.8)', () => {
+    const crate: ObstacleData[] = [
+      { id: 11, type: 'BREAKABLE', lane: 0, z: 0, length: 1.4, speed: 0, variant: 0, smashed: false, hitPlayer: false },
+    ];
+    const outcome = resolveCollisions(makePlayer({ feetY: 1.8 }), crate, []);
+    expect(outcome.tookDamage).toBe(false);
+    expect(crate[0].smashed).toBe(false);
   });
 
   it('respects invulnerability window on TRAIN collision', () => {

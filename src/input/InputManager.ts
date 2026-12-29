@@ -6,6 +6,8 @@ export interface InputCallbacks {
   onPunch: (side: PunchSide) => void;
   onRecalibrate: () => void;
   onTogglePause: () => void;
+  onToggleDebug: () => void;
+  onSpeedStep: (delta: number) => void;
 }
 
 export class InputManager {
@@ -88,7 +90,7 @@ export class InputManager {
     for (const ev of snapshot.events) {
       switch (ev.type) {
         case 'JUMP':
-          this.jumpBufferTimer = 0.18;
+          this.jumpBufferTimer = 0.28;
           this.callbacks.onJumpRequest();
           break;
         case 'PUNCH_LEFT':
@@ -96,6 +98,9 @@ export class InputManager {
           break;
         case 'PUNCH_RIGHT':
           this.callbacks.onPunch('right');
+          break;
+        case 'PAUSE_GESTURE':
+          this.callbacks.onTogglePause();
           break;
         default:
           break;
@@ -118,6 +123,19 @@ export class InputManager {
     }
     if (e.code === 'KeyC') {
       this.callbacks.onRecalibrate();
+      return;
+    }
+    if (e.code === 'KeyG' || e.code === 'F2') {
+      e.preventDefault();
+      this.callbacks.onToggleDebug();
+      return;
+    }
+    if (e.code === 'BracketLeft') {
+      this.callbacks.onSpeedStep(-0.15);
+      return;
+    }
+    if (e.code === 'BracketRight') {
+      this.callbacks.onSpeedStep(0.15);
       return;
     }
 
@@ -147,7 +165,7 @@ export class InputManager {
       case 'ArrowUp':
       case 'KeyW':
       case 'Space':
-        this.jumpBufferTimer = 0.18;
+        this.jumpBufferTimer = 0.28;
         this.slideMinTimer = 0;
         this.callbacks.onJumpRequest();
         break;

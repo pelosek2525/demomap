@@ -425,9 +425,9 @@ export class SceneManager {
     const targetRoll = Math.max(-0.1, Math.min(0.1, -velX * 0.0085));
     this.currRoll += (targetRoll - this.currRoll) * Math.min(1, dt * 10);
 
-    // Speed FOV stretch (72° → 82°)
-    const speedNorm = Math.max(0, Math.min(1, (speed - 14) / 16));
-    const targetFov = 72 + speedNorm * 10;
+    // Speed FOV stretch (72° → 80°)
+    const speedNorm = Math.max(0, Math.min(1, (speed - 8) / 12));
+    const targetFov = 72 + speedNorm * 8;
     this.currFov += (targetFov - this.currFov) * Math.min(1, dt * 4);
     if (Math.abs(this.camera.fov - this.currFov) > 0.05) {
       this.camera.fov = this.currFov;

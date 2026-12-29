@@ -28,10 +28,10 @@ describe('trackPatterns', () => {
   });
 
   it('scales gap spacing fairly with running speed', () => {
-    const slowGap = nextRowGap(14, () => 0.5);
-    const fastGap = nextRowGap(28, () => 0.5);
+    const slowGap = nextRowGap(8.2, () => 0.5);
+    const fastGap = nextRowGap(18, () => 0.5);
     expect(fastGap).toBeGreaterThan(slowGap);
-    expect(slowGap).toBeGreaterThanOrEqual(18.5);
+    expect(slowGap).toBeGreaterThanOrEqual(20.0);
   });
 
   it('cycles seamlessly between yard, tunnel, and viaduct zones', () => {

@@ -19,11 +19,11 @@ import { generateObstacleRow, getZoneForDistance, nextRowGap } from './trackPatt
 
 const BEST_SCORE_KEY = 'subway_dash_fp_best_score';
 const MAX_LIVES = 3;
-const BASE_SPEED = 14.5;
-const MAX_SPEED = 30.0;
-const GRAVITY = 28.0;
-const JUMP_VELOCITY = 11.4;
-const PUNCH_WINDOW_SEC = 0.30;
+const BASE_SPEED = 8.2;
+const MAX_SPEED = 18.0;
+const GRAVITY = 19.0;
+const JUMP_VELOCITY = 11.2;
+const PUNCH_WINDOW_SEC = 0.45;
 const INVULN_SEC = 1.35;
 
 export interface GameEngineCallbacks {
@@ -47,6 +47,9 @@ export class GameEngine {
   private feetY = 0;
   private velY = 0;
   private speed = BASE_SPEED;
+  private speedMultiplier = 1.0;
+  private debugMode = false;
+  private debugHits = 0;
   private distance = 0;
   private score = 0;
   private bestScore = 0;
@@ -60,7 +63,7 @@ export class GameEngine {
   private invulnTimer = 0;
   private runPhase = 0;
   private elapsedSec = 0;
-  private nextSpawnDistance = 24;
+  private nextSpawnDistance = 26;
   private nextEntityId = 1;
   private nextPopupId = 1;
   private cameraStatusText = 'Klávesnice aktivní';
@@ -105,6 +108,14 @@ export class GameEngine {
       onTogglePause: () => {
         if (this.phase === 'playing') this.setPhase('paused');
         else if (this.phase === 'paused') this.setPhase('playing');
+      },
+      onToggleDebug: () => {
+        this.toggleDebugMode();
+      },
+      onSpeedStep: (delta) => {
+        if (this.debugMode) {
+          this.adjustSpeedMultiplier(delta);
+        }
       },
     });
     this.input.attach();
@@ -188,12 +199,13 @@ export class GameEngine {
     this.lane = 0;
     this.feetY = 0;
     this.velY = 0;
-    this.speed = BASE_SPEED;
+    this.speed = BASE_SPEED * this.speedMultiplier;
     this.distance = 0;
     this.score = 0;
     this.isNewRecord = false;
     this.coinsCollected = 0;
     this.smashedCount = 0;
+    this.debugHits = 0;
     this.combo = 1;
     this.comboTimer = 0;
     this.lives = MAX_LIVES;
@@ -202,7 +214,7 @@ export class GameEngine {
     this.runPhase = 0;
     this.obstacles = [];
     this.coins = [];
-    this.nextSpawnDistance = 26;
+    this.nextSpawnDistance = 28;
     this.input.reset();
     this.scene.resetWorld();
 
@@ -210,6 +222,28 @@ export class GameEngine {
     this.spawnAheadUpTo(180);
     this.setPhase('playing');
     this.emitHud();
+  }
+
+  toggleDebugMode(): boolean {
+    this.debugMode = !this.debugMode;
+    this.emitHud();
+    return this.debugMode;
+  }
+
+  setDebugMode(enabled: boolean): void {
+    this.debugMode = enabled;
+    this.emitHud();
+  }
+
+  adjustSpeedMultiplier(delta: number): void {
+    const next = Math.round((this.speedMultiplier + delta) * 100) / 100;
+    this.speedMultiplier = Math.max(0.5, Math.min(1.8, next));
+    this.emitHud();
+  }
+
+  playUiConfirm(): void {
+    this.audio.unlock();
+    this.audio.playCoin(3);
   }
 
   resume(): void {
@@ -339,9 +373,10 @@ export class GameEngine {
     // Active gameplay update
     this.input.tick(dt);
 
-    // Smooth square-root speed progression from 14.5 → 30 m/s
-    const targetSpeed = Math.min(MAX_SPEED, BASE_SPEED + Math.sqrt(this.distance) * 0.42);
-    this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 1.5);
+    // Gentle square-root speed progression from 8.2 → 18 m/s × debug multiplier
+    const rawTarget = Math.min(MAX_SPEED, BASE_SPEED + Math.sqrt(this.distance) * 0.16);
+    const targetSpeed = rawTarget * this.speedMultiplier;
+    this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 1.8);
 
     const scroll = this.speed * dt;
     this.distance += scroll;
@@ -436,7 +471,7 @@ export class GameEngine {
       }
     }
 
-    // Process damage
+    // Process damage (or absorb cleanly in Debug God Mode!)
     if (outcome.tookDamage) {
       for (const id of outcome.hitObstacleIds) {
         const obs = this.obstacles.find((o) => o.id === id);
@@ -444,22 +479,30 @@ export class GameEngine {
           this.scene.particles.spawnCrateSmash(LANE_X[obs.lane], 0, obs.z);
         }
       }
-      this.lives = Math.max(0, this.lives - outcome.damageCount);
-      this.combo = 1;
-      this.comboTimer = 0;
-      this.invulnTimer = INVULN_SEC;
-      this.scene.addShake(0.95);
-      this.audio.playHit();
-      this.callbacks.onDamageFlash();
-      this.emitPopup('AU! POZOR!', 'damage');
+      if (this.debugMode) {
+        this.debugHits += outcome.damageCount;
+        this.invulnTimer = 0.8;
+        this.scene.addShake(0.35);
+        this.audio.playHit();
+        this.emitPopup('ZÁSAH (DEBUG)', 'dodge');
+      } else {
+        this.lives = Math.max(0, this.lives - outcome.damageCount);
+        this.combo = 1;
+        this.comboTimer = 0;
+        this.invulnTimer = INVULN_SEC;
+        this.scene.addShake(0.95);
+        this.audio.playHit();
+        this.callbacks.onDamageFlash();
+        this.emitPopup('AU! POZOR!', 'damage');
 
-      if (this.lives <= 0) {
-        this.handleGameOver();
+        if (this.lives <= 0) {
+          this.handleGameOver();
+        }
       }
     }
 
-    // Live new record celebration
-    if (this.score > this.bestScore && this.bestScore > 0 && !this.isNewRecord) {
+    // Live new record celebration (only outside debugMode so real highscores stay fair)
+    if (!this.debugMode && this.score > this.bestScore && this.bestScore > 0 && !this.isNewRecord) {
       this.isNewRecord = true;
       this.emitPopup('NOVÝ REKORD!', 'record');
     }
@@ -494,7 +537,7 @@ export class GameEngine {
   }
 
   private handleGameOver(): void {
-    if (this.score > this.bestScore) {
+    if (!this.debugMode && this.score > this.bestScore) {
       this.bestScore = this.score;
       this.isNewRecord = true;
       try {
@@ -522,7 +565,7 @@ export class GameEngine {
       mode: this.mode,
       distance: Math.floor(this.distance),
       score: this.score,
-      bestScore: Math.max(this.bestScore, this.score),
+      bestScore: this.debugMode ? this.bestScore : Math.max(this.bestScore, this.score),
       isNewRecord: this.isNewRecord,
       coins: this.coinsCollected,
       smashed: this.smashedCount,
@@ -530,6 +573,9 @@ export class GameEngine {
       lives: this.lives,
       maxLives: MAX_LIVES,
       speed: this.speed,
+      speedMultiplier: this.speedMultiplier,
+      debugMode: this.debugMode,
+      debugHits: this.debugHits,
       zone: getZoneForDistance(this.distance),
       lane: this.lane,
       isDucking: this.input.isDucking(),

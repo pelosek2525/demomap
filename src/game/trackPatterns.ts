@@ -43,7 +43,7 @@ export function getZoneForDistance(distanceMeters: number): ZoneType {
 }
 
 export function nextRowGap(speed: number, rng: () => number = Math.random): number {
-  return Math.max(18.5, speed * (1.18 + rng() * 0.60));
+  return Math.max(20.0, speed * (1.85 + rng() * 0.70));
 }
 
 export function isRowSolvable(obstacles: RowObstacleSpec[]): boolean {
@@ -74,7 +74,7 @@ export function generateObstacleRow(
   const obstacles: RowObstacleSpec[] = [];
   const coins: RowCoinSpec[] = [];
 
-  const allowMovingTrains = distanceMeters > 110;
+  const allowMovingTrains = distanceMeters > 220;
   const pickLane = (): Lane => LANE_LIST[Math.floor(rng() * 3)] as Lane;
   const shuffleLanes = (): Lane[] => {
     const arr: Lane[] = [...LANE_LIST];
@@ -110,7 +110,7 @@ export function generateObstacleRow(
       lane: lanes[0],
       type: 'TRAIN',
       length: OBSTACLE_LENGTH.TRAIN,
-      speed: allowMovingTrains && rng() < 0.35 ? 8.5 : 0,
+      speed: allowMovingTrains && rng() < 0.30 ? 4.2 : 0,
       variant: Math.floor(rng() * 3),
     });
     obstacles.push({
@@ -156,7 +156,7 @@ export function generateObstacleRow(
         lane: lanes[1],
         type: 'TRAIN',
         length: OBSTACLE_LENGTH.TRAIN,
-        speed: allowMovingTrains && rng() < 0.25 ? 7.5 : 0,
+        speed: allowMovingTrains && rng() < 0.25 ? 3.8 : 0,
         variant: Math.floor(rng() * 3),
       });
     }

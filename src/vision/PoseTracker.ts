@@ -341,6 +341,7 @@ export class PoseTracker {
         DUCK: '↓ PODŘEP',
         PUNCH_LEFT: '👊 LEVÁ!',
         PUNCH_RIGHT: '👊 PRAVÁ!',
+        PAUSE_GESTURE: '⏸ PAUZA!',
       };
       ctx.fillStyle = '#FFC800';
       ctx.strokeStyle = '#132238';

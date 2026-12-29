@@ -11,10 +11,10 @@ export const PLAYER_CROUCH_HEIGHT = 0.85;
 export const PLAYER_BODY_HALF_Z = 0.45;
 export const PLAYER_LANE_HALF_X = 1.15;
 
-export const LOW_BARRIER_CLEAR_FEET_Y = 0.92;
+export const LOW_BARRIER_CLEAR_FEET_Y = 0.60;
 export const HIGH_BARRIER_CLEAR_HEAD_Y = 1.28;
-export const PUNCH_REACH_FRONT_Z = -6.8;
-export const PUNCH_REACH_BACK_Z = 0.9;
+export const PUNCH_REACH_FRONT_Z = -8.5;
+export const PUNCH_REACH_BACK_Z = 1.1;
 export const COIN_PICKUP_HALF_Z = 1.45;
 export const COIN_PICKUP_HALF_X = 1.25;
 export const COIN_PICKUP_RADIUS_Y = 1.25;
@@ -75,7 +75,7 @@ export function resolveCollisions(
     } else if (obs.type === 'HIGH_BARRIER') {
       hit = headY > HIGH_BARRIER_CLEAR_HEAD_Y;
     } else if (obs.type === 'BREAKABLE') {
-      hit = feetY < 2.25;
+      hit = feetY < 1.65;
     }
 
     if (!hit) continue;

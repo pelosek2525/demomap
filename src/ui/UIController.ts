@@ -1,5 +1,6 @@
 import { GameEngine } from '../game/GameEngine';
 import { GestureSnapshot, HudSnapshot, PopupEvent, TrackingMode } from '../types';
+import { HandCursorController } from './HandCursorController';
 
 function must<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -19,8 +20,11 @@ const HEART_SVG = `
   <path d="M9.5 11.5c0-2 1.4-3.4 3.2-3.4" stroke="#ff9ca6" stroke-width="2.2" stroke-linecap="round" fill="none" />
 </svg>`;
 
+const PAUSE_RING_CIRC = 2 * Math.PI * 36;
+
 export class UIController {
   private readonly engine: GameEngine;
+  private readonly handCursor: HandCursorController;
 
   private readonly loadingOverlay = must<HTMLDivElement>('loading-overlay');
   private readonly loadingCaption = must<HTMLDivElement>('loading-caption');
@@ -37,13 +41,32 @@ export class UIController {
   private readonly hudCoins = must<HTMLSpanElement>('hud-coins');
   private readonly hudDist = must<HTMLSpanElement>('hud-dist');
   private readonly heartsRow = must<HTMLDivElement>('hearts-row');
+  private readonly godmodeBadge = must<HTMLDivElement>('godmode-badge');
   private readonly controlsStrip = must<HTMLDivElement>('controls-strip');
+  private readonly camPauseHint = must<HTMLDivElement>('cam-pause-hint');
   private readonly btnHudCalib = must<HTMLButtonElement>('btn-hud-calib');
+  private readonly btnHudDebug = must<HTMLButtonElement>('btn-hud-debug');
+  private readonly btnMenuDebug = must<HTMLButtonElement>('btn-menu-debug');
   private readonly iconSoundOn = must<HTMLElement>('icon-sound-on');
   private readonly iconSoundOff = must<HTMLElement>('icon-sound-off');
 
+  private readonly debugPanel = must<HTMLElement>('debug-panel');
+  private readonly dbgHits = must<HTMLSpanElement>('dbg-hits');
+  private readonly dbgSpeed = must<HTMLSpanElement>('dbg-speed');
+  private readonly dbgBarLane = must<HTMLDivElement>('dbg-bar-lane');
+  private readonly dbgBarJump = must<HTMLDivElement>('dbg-bar-jump');
+  private readonly dbgBarPunchL = must<HTMLDivElement>('dbg-bar-punch-l');
+  private readonly dbgBarPunchR = must<HTMLDivElement>('dbg-bar-punch-r');
+  private readonly dbgLast = must<HTMLDivElement>('dbg-last');
+
+  private readonly pauseHoldRing = must<HTMLDivElement>('pause-hold-ring');
+  private readonly pauseHoldFg = document.getElementById('pause-hold-fg') as SVGCircleElement | null;
+
   private readonly menuCamStatus = must<HTMLDivElement>('menu-cam-status');
   private readonly menuBest = must<HTMLDivElement>('menu-best');
+  private readonly menuRemoteHint = must<HTMLDivElement>('menu-remote-hint');
+  private readonly pauseRemoteHint = must<HTMLDivElement>('pause-remote-hint');
+  private readonly goRemoteHint = must<HTMLDivElement>('go-remote-hint');
   private readonly modeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.mode-btn'));
 
   private readonly calibCanvas = must<HTMLCanvasElement>('calib-cam-canvas');
@@ -56,6 +79,8 @@ export class UIController {
   private readonly calibHint = must<HTMLDivElement>('calib-hint');
   private readonly calibModeTag = must<HTMLDivElement>('calib-mode-tag');
   private readonly calibTip = must<HTMLDivElement>('calib-tip');
+  private readonly calibPunchL = must<HTMLDivElement>('calib-punch-l');
+  private readonly calibPunchR = must<HTMLDivElement>('calib-punch-r');
 
   private readonly stampLeft = must<HTMLDivElement>('stamp-left');
   private readonly stampRight = must<HTMLDivElement>('stamp-right');
@@ -74,9 +99,21 @@ export class UIController {
 
   private prevLives = 3;
   private pipCollapsed = false;
+  private currentPhase: HudSnapshot['phase'] = 'menu';
+  private currentMode: TrackingMode = 'keyboard';
+  private currentDebugMode = false;
 
   constructor(engine: GameEngine) {
     this.engine = engine;
+    const cursorEl = must<HTMLDivElement>('hand-cursor');
+    const ringEl = document.getElementById('hand-cursor-ring') as unknown as SVGCircleElement;
+    this.handCursor = new HandCursorController(cursorEl, ringEl, () => {
+      this.engine.playUiConfirm();
+    });
+    if (this.pauseHoldFg) {
+      this.pauseHoldFg.style.strokeDasharray = String(PAUSE_RING_CIRC);
+      this.pauseHoldFg.style.strokeDashoffset = String(PAUSE_RING_CIRC);
+    }
     this.bindEvents();
   }
 
@@ -98,6 +135,22 @@ export class UIController {
         void this.engine.selectMode(mode);
       });
     }
+
+    this.btnMenuDebug.addEventListener('click', () => {
+      this.engine.toggleDebugMode();
+    });
+
+    this.btnHudDebug.addEventListener('click', () => {
+      this.engine.toggleDebugMode();
+    });
+
+    must<HTMLButtonElement>('btn-spd-down').addEventListener('click', () => {
+      this.engine.adjustSpeedMultiplier(-0.15);
+    });
+
+    must<HTMLButtonElement>('btn-spd-up').addEventListener('click', () => {
+      this.engine.adjustSpeedMultiplier(0.15);
+    });
 
     must<HTMLButtonElement>('btn-play').addEventListener('click', () => {
       if (this.engine.getMode() === 'keyboard') {
@@ -185,6 +238,9 @@ export class UIController {
   }
 
   updateHud(hud: HudSnapshot): void {
+    this.currentPhase = hud.phase;
+    this.currentMode = hud.mode;
+    this.currentDebugMode = hud.debugMode;
     this.highlightMode(hud.mode);
 
     const isMenu = hud.phase === 'menu';
@@ -210,11 +266,34 @@ export class UIController {
     }
 
     const usingCam = hud.mode !== 'keyboard';
+    const remoteReady = usingCam && hud.cameraActive;
+    // Enable virtual Air Hand Cursor on ALL non-playing screens when camera is active
+    this.handCursor.setEnabled(remoteReady && !isPlaying);
+
     this.camPip.classList.toggle('hidden', !usingCam);
     this.btnHudCalib.classList.toggle('hidden', !usingCam);
     this.btnPauseCalib.classList.toggle('hidden', !usingCam);
     this.btnGoCalib.classList.toggle('hidden', !usingCam);
-    this.controlsStrip.classList.toggle('hidden', usingCam && hud.cameraActive);
+    this.controlsStrip.classList.toggle('hidden', remoteReady);
+    this.camPauseHint.classList.toggle('hidden', !(remoteReady && isPlaying));
+    this.menuRemoteHint.classList.toggle('hidden', !remoteReady);
+    this.pauseRemoteHint.classList.toggle('hidden', !remoteReady);
+    this.goRemoteHint.classList.toggle('hidden', !remoteReady);
+
+    if (!isPlaying) {
+      this.pauseHoldRing.classList.add('hidden');
+    }
+
+    // Debug Mode styling & toggles
+    this.btnMenuDebug.classList.toggle('is-debug-on', hud.debugMode);
+    this.btnMenuDebug.innerHTML = `<span>DEBUG MÓD (BEZ SMRTI): ${hud.debugMode ? 'ZAP' : 'VYP'}</span>`;
+    this.btnHudDebug.classList.toggle('is-debug-on', hud.debugMode);
+    this.heartsRow.classList.toggle('hidden', hud.debugMode);
+    this.godmodeBadge.classList.toggle('hidden', !hud.debugMode);
+    this.debugPanel.classList.toggle('hidden', !hud.debugMode);
+
+    this.dbgHits.textContent = `ZÁSAHY: ${hud.debugHits}`;
+    this.dbgSpeed.textContent = `${hud.speed.toFixed(1)} m/s (${hud.speedMultiplier.toFixed(2).replace(/\.00$/, '.0')}×)`;
 
     // Calibration mode copy
     this.calibModeTag.textContent = hud.mode === 'standing' ? 'REŽIM: STOJÍM' : 'REŽIM: SEDÍM';
@@ -268,6 +347,48 @@ export class UIController {
   }
 
   updateCalibrationPreview(snap: GestureSnapshot): void {
+    const nowMs = performance.now();
+
+    // Update floating Air Hand Cursor whenever camera is active & not mid-run
+    if (this.currentMode !== 'keyboard' && this.currentPhase !== 'playing') {
+      this.handCursor.update(snap.pointer, nowMs);
+    } else {
+      this.handCursor.hide();
+    }
+
+    // Update Pause Hold Ring during gameplay (T-pose or crossed arms X)
+    if (this.currentPhase === 'playing' && snap.pauseHoldProgress > 0.08) {
+      this.pauseHoldRing.classList.remove('hidden');
+      if (this.pauseHoldFg) {
+        this.pauseHoldFg.style.strokeDashoffset = String(PAUSE_RING_CIRC * (1 - snap.pauseHoldProgress));
+      }
+    } else {
+      this.pauseHoldRing.classList.add('hidden');
+    }
+
+    // Update Debug Telemetry gesture meters
+    const dm = snap.debugMetrics;
+    if (dm) {
+      const lp = Math.min(100, Math.round(dm.leftPunchScore * 100));
+      const rp = Math.min(100, Math.round(dm.rightPunchScore * 100));
+      this.calibPunchL.style.width = `${lp}%`;
+      this.calibPunchR.style.width = `${rp}%`;
+
+      if (this.currentDebugMode) {
+        // Lane centered bar: -1..+1 -> 0..100%
+        const lanePct = Math.max(0, Math.min(100, 50 + snap.normalizedOffsetX * 35));
+        this.dbgBarLane.style.width = `${Math.abs(lanePct - 50) * 2}%`;
+        this.dbgBarLane.style.marginLeft = lanePct < 50 ? `${lanePct}%` : '50%';
+        const jumpPct = Math.max(0, Math.min(100, Math.round((dm.jumpGainNorm / 0.18) * 100)));
+        this.dbgBarJump.style.width = `${jumpPct}%`;
+        this.dbgBarPunchL.style.width = `${lp}%`;
+        this.dbgBarPunchR.style.width = `${rp}%`;
+        this.dbgLast.textContent = `AKCE: ${snap.lastAction ?? '—'}`;
+      }
+    }
+
+    if (this.currentPhase !== 'calibrating') return;
+
     const pct = Math.round(snap.calibrationProgress * 100);
     this.calibProgFill.style.width = `${pct}%`;
 
