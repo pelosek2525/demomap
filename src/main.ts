@@ -33,6 +33,7 @@ async function bootstrap(): Promise<void> {
       if (statusEl) statusEl.textContent = msg;
     },
     onJoyConStatus: (status) => ui?.updateJoyConTelemetry(status),
+    onJoyConAction: (text, side) => ui?.notifyJoyConAction(text, side),
     onDtwMatch: (match, source) => ui?.updateDtwTelemetry(match, source),
   });
 

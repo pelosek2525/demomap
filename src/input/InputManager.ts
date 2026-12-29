@@ -85,7 +85,11 @@ export class InputManager {
     this.jumpBufferTimer = 0;
   }
 
-  applyGestureSnapshot(snapshot: GestureSnapshot, allowLaneControl: boolean): void {
+  applyGestureSnapshot(
+    snapshot: GestureSnapshot,
+    allowLaneControl: boolean,
+    options?: { suppressLeftPunch?: boolean; suppressRightPunch?: boolean },
+  ): void {
     if (!this.enabled || !snapshot.hasPose) return;
 
     this.cameraDuckHeld = snapshot.isDucking;
@@ -101,10 +105,14 @@ export class InputManager {
           this.callbacks.onJumpRequest();
           break;
         case 'PUNCH_LEFT':
-          this.callbacks.onPunch('left');
+          if (!options?.suppressLeftPunch) {
+            this.callbacks.onPunch('left');
+          }
           break;
         case 'PUNCH_RIGHT':
-          this.callbacks.onPunch('right');
+          if (!options?.suppressRightPunch) {
+            this.callbacks.onPunch('right');
+          }
           break;
         case 'PAUSE_GESTURE':
           this.callbacks.onTogglePause();

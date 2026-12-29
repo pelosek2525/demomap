@@ -7,6 +7,7 @@ import {
   MotionLabel,
   MotionSource,
   PopupEvent,
+  PunchSide,
   TrackingMode,
 } from '../types';
 import { MOTION_LABELS } from '../vision/MotionPatternMatcher';
@@ -62,12 +63,19 @@ export class UIController {
   private readonly godmodeBadge = must<HTMLDivElement>('godmode-badge');
   private readonly hudJoyConPill = must<HTMLDivElement>('hud-joycon-pill');
   private readonly controlsStrip = must<HTMLDivElement>('controls-strip');
+  private readonly joyConStrip = must<HTMLDivElement>('joycon-strip');
   private readonly camPauseHint = must<HTMLDivElement>('cam-pause-hint');
   private readonly btnHudCalib = must<HTMLButtonElement>('btn-hud-calib');
   private readonly btnHudDebug = must<HTMLButtonElement>('btn-hud-debug');
   private readonly btnMenuDebug = must<HTMLButtonElement>('btn-menu-debug');
   private readonly btnConnectJoyCon = must<HTMLButtonElement>('btn-connect-joycon');
   private readonly btnOpenTrainer = must<HTMLButtonElement>('btn-open-trainer');
+  private readonly menuJcLive = must<HTMLDivElement>('menu-jc-live');
+  private readonly menuJcLBar = must<HTMLDivElement>('menu-jc-l-bar');
+  private readonly menuJcLVal = must<HTMLSpanElement>('menu-jc-l-val');
+  private readonly menuJcPBar = must<HTMLDivElement>('menu-jc-p-bar');
+  private readonly menuJcPVal = must<HTMLSpanElement>('menu-jc-p-val');
+  private readonly menuJcFlash = must<HTMLDivElement>('menu-jc-flash');
   private readonly iconSoundOn = must<HTMLElement>('icon-sound-on');
   private readonly iconSoundOff = must<HTMLElement>('icon-sound-off');
 
@@ -80,6 +88,8 @@ export class UIController {
   private readonly dbgBarPunchR = must<HTMLDivElement>('dbg-bar-punch-r');
   private readonly dbgJcLRow = must<HTMLDivElement>('dbg-jc-l-row');
   private readonly dbgJcPRow = must<HTMLDivElement>('dbg-jc-p-row');
+  private readonly dbgLblJcL = must<HTMLSpanElement>('dbg-lbl-jc-l');
+  private readonly dbgLblJcP = must<HTMLSpanElement>('dbg-lbl-jc-p');
   private readonly dbgBarJcL = must<HTMLDivElement>('dbg-bar-jc-l');
   private readonly dbgBarJcP = must<HTMLDivElement>('dbg-bar-jc-p');
   private readonly dbgLast = must<HTMLDivElement>('dbg-last');
@@ -132,6 +142,7 @@ export class UIController {
   private prevLives = 3;
   private pipCollapsed = false;
   private trainerOpen = false;
+  private jcFlashTimer: number | null = null;
   private currentPhase: HudSnapshot['phase'] = 'menu';
   private currentMode: TrackingMode = 'keyboard';
   private currentDebugMode = false;
@@ -323,12 +334,14 @@ export class UIController {
 
   private openTrainer(): void {
     this.trainerOpen = true;
+    this.engine.setModalOpen(true);
     this.trainerOverlay.classList.remove('hidden');
     this.refreshTrainerCounts();
   }
 
   private closeTrainer(): void {
     this.trainerOpen = false;
+    this.engine.setModalOpen(false);
     this.trainerOverlay.classList.add('hidden');
     this.engine.getMotionMatcher().cancelRecording();
   }
@@ -435,18 +448,26 @@ export class UIController {
     this.btnHudCalib.classList.toggle('hidden', !usingCam);
     this.btnPauseCalib.classList.toggle('hidden', !usingCam);
     this.btnGoCalib.classList.toggle('hidden', !usingCam);
-    this.controlsStrip.classList.toggle('hidden', remoteReady || hud.joyConLeft || hud.joyConRight);
+    const anyJc = hud.joyConLeft || hud.joyConRight;
+    this.controlsStrip.classList.toggle('hidden', remoteReady || anyJc);
+    this.joyConStrip.classList.toggle('hidden', !anyJc);
     this.camPauseHint.classList.toggle('hidden', !(remoteReady && isPlaying));
     this.menuRemoteHint.classList.toggle('hidden', !remoteReady);
     this.pauseRemoteHint.classList.toggle('hidden', !remoteReady);
     this.goRemoteHint.classList.toggle('hidden', !remoteReady);
 
-    // Joy-Con status button & HUD pill
-    const anyJc = hud.joyConLeft || hud.joyConRight;
+    // Joy-Con status button, menu live tester & HUD pill
     this.btnConnectJoyCon.classList.toggle('is-connected', anyJc);
-    this.btnConnectJoyCon.innerHTML = anyJc
-      ? `<span>JOY-CON: ${hud.joyConLeft ? 'L✓' : 'L·'} ${hud.joyConRight ? 'P✓' : 'P·'}</span>`
-      : '<span>PŘIPOJIT JOY-CON</span>';
+    if (hud.joyConLeft && hud.joyConRight) {
+      this.btnConnectJoyCon.innerHTML = '<span>JOY-CON L✓ P✓</span>';
+    } else if (hud.joyConLeft) {
+      this.btnConnectJoyCon.innerHTML = '<span>PŘIDAT DRUHÝ (L✓ P·)</span>';
+    } else if (hud.joyConRight) {
+      this.btnConnectJoyCon.innerHTML = '<span>PŘIDAT DRUHÝ (L· P✓)</span>';
+    } else {
+      this.btnConnectJoyCon.innerHTML = '<span>PŘIPOJIT JOY-CON</span>';
+    }
+    this.menuJcLive.classList.toggle('hidden', !anyJc);
     this.hudJoyConPill.classList.toggle('hidden', !anyJc);
     this.hudJoyConPill.textContent = `🎮 ${hud.joyConLeft ? 'L✓' : 'L·'} ${hud.joyConRight ? 'P✓' : 'P·'}`;
     this.dbgJcLRow.classList.toggle('hidden', !hud.joyConLeft);
@@ -480,7 +501,10 @@ export class UIController {
 
     // Menu status & best score
     if (anyJc) {
-      this.menuCamStatus.textContent = `${hud.joyConStatusText} · kamera volitelně na úhyby`;
+      this.menuCamStatus.textContent =
+        hud.mode === 'keyboard'
+          ? 'JEN JOY-CON (bez kamery): Páčka/D-pad = úhyby · Švih = rány · A/ZR = skok · B/L = podřep · +/- = pauza'
+          : 'HYBRID: Kamera = úhyby do stran · Joy-Con = rány (i mimo kameru!) + tlačítka A/B/+/-';
     } else {
       this.menuCamStatus.textContent =
         hud.mode === 'keyboard'
@@ -527,10 +551,45 @@ export class UIController {
   }
 
   updateJoyConTelemetry(status: JoyConStatus): void {
-    const lPct = Math.min(100, Math.round((status.leftAccMag / 3.0) * 100));
-    const pPct = Math.min(100, Math.round((status.rightAccMag / 3.0) * 100));
+    const lPct = Math.min(100, Math.round((status.leftAccMag / 2.5) * 100));
+    const pPct = Math.min(100, Math.round((status.rightAccMag / 2.5) * 100));
+    const lTxt = `${status.leftAccMag.toFixed(1)} G`;
+    const pTxt = `${status.rightAccMag.toFixed(1)} G`;
+
+    this.menuJcLBar.style.width = `${lPct}%`;
+    this.menuJcPBar.style.width = `${pPct}%`;
+    this.menuJcLVal.textContent = lTxt;
+    this.menuJcPVal.textContent = pTxt;
+
     this.dbgBarJcL.style.width = `${lPct}%`;
     this.dbgBarJcP.style.width = `${pPct}%`;
+    this.dbgLblJcL.textContent = `JC-L ${status.leftAccMag.toFixed(1)}G`;
+    this.dbgLblJcP.textContent = `JC-P ${status.rightAccMag.toFixed(1)}G`;
+
+    if (this.currentPhase === 'calibrating') {
+      if (status.leftConnected) this.calibPunchL.style.width = `${lPct}%`;
+      if (status.rightConnected) this.calibPunchR.style.width = `${pPct}%`;
+    }
+  }
+
+  notifyJoyConAction(text: string, side?: PunchSide): void {
+    this.menuJcFlash.textContent = text;
+    this.menuJcFlash.classList.remove('is-flash');
+    void this.menuJcFlash.getBoundingClientRect();
+    this.menuJcFlash.classList.add('is-flash');
+    if (this.jcFlashTimer !== null) {
+      window.clearTimeout(this.jcFlashTimer);
+    }
+    this.jcFlashTimer = window.setTimeout(() => {
+      this.menuJcFlash.classList.remove('is-flash');
+      this.jcFlashTimer = null;
+    }, 650);
+
+    this.dbgLast.textContent = `AKCE: ${text}`;
+
+    if (this.currentPhase === 'calibrating' && side) {
+      this.stampPunch.classList.add('is-ok');
+    }
   }
 
   updateDtwTelemetry(match: DtwMatchResult, source: MotionSource): void {

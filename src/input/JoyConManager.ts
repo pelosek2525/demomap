@@ -18,6 +18,7 @@ interface DeviceRuntime {
   gravityZ: number;
   gravityInit: boolean;
   armed: boolean;
+  warmupPackets: number;
   lastPunchAt: number;
   prevPausePressed: boolean;
   prevJumpPressed: boolean;
@@ -26,27 +27,159 @@ interface DeviceRuntime {
   rumbleTimeout: number | null;
 }
 
+export interface ExtractedImuData {
+  samples: Array<{ ax: number; ay: number; az: number }>; // real Gs (1..3 sub-samples)
+  meanAcc: { x: number; y: number; z: number }; // real Gs
+  gyroRads: { x: number; y: number; z: number }; // real rad/s
+}
+
+// joy-con-webhid's ne()/Rt() helpers multiply the 3-sample average by 5e-3 * 3 = 0.015,
+// making actualAccelerometer & actualGyroscope 66.7x too small!
+const JOYCON_LIB_BAD_SCALE = 0.015;
+const DEG_TO_RAD = Math.PI / 180;
+
+/**
+ * Extracts true-scale accelerometer (in Gs) and gyroscope (in rad/s) data
+ * directly from raw Joy-Con sub-samples, falling back to unscaling actual* fields.
+ */
+export function extractImuFromPacket(
+  detail: Partial<CompleteJoyConDataPacket>,
+): ExtractedImuData | null {
+  const samples: Array<{ ax: number; ay: number; az: number }> = [];
+
+  if (Array.isArray(detail.accelerometers) && detail.accelerometers.length > 0) {
+    for (const s of detail.accelerometers) {
+      const ax = s?.x?.acc;
+      const ay = s?.y?.acc;
+      const az = s?.z?.acc;
+      if (
+        typeof ax === 'number' &&
+        typeof ay === 'number' &&
+        typeof az === 'number' &&
+        Number.isFinite(ax) &&
+        Number.isFinite(ay) &&
+        Number.isFinite(az)
+      ) {
+        samples.push({ ax, ay, az });
+      }
+    }
+  }
+
+  if (samples.length === 0) {
+    const acc = detail.actualAccelerometer;
+    if (
+      acc &&
+      typeof acc.x === 'number' &&
+      typeof acc.y === 'number' &&
+      typeof acc.z === 'number' &&
+      Number.isFinite(acc.x) &&
+      Number.isFinite(acc.y) &&
+      Number.isFinite(acc.z)
+    ) {
+      samples.push({
+        ax: acc.x / JOYCON_LIB_BAD_SCALE,
+        ay: acc.y / JOYCON_LIB_BAD_SCALE,
+        az: acc.z / JOYCON_LIB_BAD_SCALE,
+      });
+    }
+  }
+
+  if (samples.length === 0) {
+    return null;
+  }
+
+  let sx = 0;
+  let sy = 0;
+  let sz = 0;
+  for (const s of samples) {
+    sx += s.ax;
+    sy += s.ay;
+    sz += s.az;
+  }
+  const invN = 1 / samples.length;
+  const meanAcc = { x: sx * invN, y: sy * invN, z: sz * invN };
+
+  let gx = 0;
+  let gy = 0;
+  let gz = 0;
+  let gyroCount = 0;
+
+  if (Array.isArray(detail.gyroscopes) && detail.gyroscopes.length > 0) {
+    for (const g of detail.gyroscopes) {
+      const dx = g?.[0]?.dps;
+      const dy = g?.[1]?.dps;
+      const dz = g?.[2]?.dps;
+      if (
+        typeof dx === 'number' &&
+        typeof dy === 'number' &&
+        typeof dz === 'number' &&
+        Number.isFinite(dx) &&
+        Number.isFinite(dy) &&
+        Number.isFinite(dz)
+      ) {
+        gx += dx * DEG_TO_RAD;
+        gy += dy * DEG_TO_RAD;
+        gz += dz * DEG_TO_RAD;
+        gyroCount += 1;
+      }
+    }
+  }
+
+  if (gyroCount > 0) {
+    gx /= gyroCount;
+    gy /= gyroCount;
+    gz /= gyroCount;
+  } else {
+    const dps = detail.actualGyroscope?.dps;
+    if (
+      dps &&
+      typeof dps.x === 'number' &&
+      typeof dps.y === 'number' &&
+      typeof dps.z === 'number' &&
+      Number.isFinite(dps.x) &&
+      Number.isFinite(dps.y) &&
+      Number.isFinite(dps.z)
+    ) {
+      gx = (dps.x / JOYCON_LIB_BAD_SCALE) * DEG_TO_RAD;
+      gy = (dps.y / JOYCON_LIB_BAD_SCALE) * DEG_TO_RAD;
+      gz = (dps.z / JOYCON_LIB_BAD_SCALE) * DEG_TO_RAD;
+    }
+  }
+
+  return {
+    samples,
+    meanAcc,
+    gyroRads: { x: gx, y: gy, z: gz },
+  };
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export interface JoyConCallbacks {
   onStatusChange: (status: JoyConStatus) => void;
   onImuSample: (sample: ImuSample) => void;
-  onBuiltinPunch: (side: PunchSide) => void;
+  onBuiltinPunch: (side: PunchSide, peakG: number) => void;
   onPauseOrStartButton: () => void;
   onConfirmOrJumpButton: () => void;
   onDuckHold: (side: PunchSide, held: boolean) => void;
   onLaneButton: (lane: Lane) => void;
 }
 
-// Tuned for joy-con-webhid acceleration in Gs (1.0 = Earth gravity)
-const PUNCH_TRIGGER_G = 1.65;
-const PUNCH_REARM_G = 0.85;
-const PUNCH_COOLDOWN_MS = 280;
-const GRAVITY_EMA = 0.08;
+// Tuned for TRUE linear acceleration in Gs (1.0 G = Earth gravity)
+export const PUNCH_TRIGGER_G = 1.35;
+const PUNCH_REARM_G = 0.65;
+const PUNCH_COOLDOWN_MS = 240;
+const GRAVITY_EMA = 0.06;
+const WARMUP_PACKETS = 12;
 
 export class JoyConManager {
   private readonly callbacks: JoyConCallbacks;
   private readonly devices = new Map<number, DeviceRuntime>();
   private statusText = 'Joy-Con nepřipojen';
   private pollTimer: number | null = null;
+  private startupTimers: number[] = [];
 
   constructor(callbacks: JoyConCallbacks) {
     this.callbacks = callbacks;
@@ -55,6 +188,13 @@ export class JoyConManager {
       hid?.addEventListener('disconnect', () => {
         this.syncConnectedDevices();
       });
+      if (typeof window !== 'undefined') {
+        this.startupTimers.push(
+          window.setTimeout(() => void this.syncConnectedDevices(), 450),
+          window.setTimeout(() => void this.syncConnectedDevices(), 1400),
+        );
+        this.ensurePollLoop();
+      }
     } else {
       this.statusText = 'WebHID vyžaduje Chrome / Edge';
     }
@@ -94,6 +234,13 @@ export class JoyConManager {
     return this.devices.size > 0;
   }
 
+  hasSideConnected(side: PunchSide): boolean {
+    for (const rt of this.devices.values()) {
+      if (rt.side === side) return true;
+    }
+    return false;
+  }
+
   async connect(): Promise<boolean> {
     if (!this.isSupported()) {
       this.statusText = 'WebHID vyžaduje Chrome / Edge (macOS/Win)';
@@ -117,7 +264,7 @@ export class JoyConManager {
   }
 
   private ensurePollLoop(): void {
-    if (this.pollTimer !== null) return;
+    if (this.pollTimer !== null || typeof window === 'undefined') return;
     this.pollTimer = window.setInterval(() => {
       void this.syncConnectedDevices();
     }, 2500);
@@ -146,10 +293,15 @@ export class JoyConManager {
       try {
         if (!joyCon.device.opened) {
           await joyCon.open();
+          await delay(40);
         }
+        // Space subcommands slightly so macOS Bluetooth Joy-Cons don't drop IMU/vibration init
         await joyCon.enableStandardFullMode();
+        await delay(55);
         await joyCon.enableIMUMode();
+        await delay(55);
         await joyCon.enableVibration();
+        await delay(55);
       } catch (err) {
         console.warn('[JoyConManager] Failed to init Joy-Con:', err);
         continue;
@@ -163,6 +315,7 @@ export class JoyConManager {
         gravityZ: 0,
         gravityInit: false,
         armed: true,
+        warmupPackets: 0,
         lastPunchAt: -10_000,
         prevPausePressed: false,
         prevJumpPressed: false,
@@ -189,50 +342,63 @@ export class JoyConManager {
   private handlePacket(rt: DeviceRuntime, detail: Partial<CompleteJoyConDataPacket>): void {
     const nowMs = performance.now();
 
-    // 1. IMU linear acceleration (high-pass gravity subtraction -> orientation independent!)
-    const acc = detail.actualAccelerometer;
-    const gyro = detail.actualGyroscope?.rps;
-    if (acc && typeof acc.x === 'number') {
+    // 1. True-scale IMU linear acceleration (high-pass gravity subtraction -> orientation independent!)
+    const imu = extractImuFromPacket(detail);
+    if (imu) {
+      const { samples, meanAcc, gyroRads } = imu;
+
       if (!rt.gravityInit) {
-        rt.gravityX = acc.x;
-        rt.gravityY = acc.y;
-        rt.gravityZ = acc.z;
+        rt.gravityX = meanAcc.x;
+        rt.gravityY = meanAcc.y;
+        rt.gravityZ = meanAcc.z;
         rt.gravityInit = true;
       } else {
-        rt.gravityX += (acc.x - rt.gravityX) * GRAVITY_EMA;
-        rt.gravityY += (acc.y - rt.gravityY) * GRAVITY_EMA;
-        rt.gravityZ += (acc.z - rt.gravityZ) * GRAVITY_EMA;
+        rt.gravityX += (meanAcc.x - rt.gravityX) * GRAVITY_EMA;
+        rt.gravityY += (meanAcc.y - rt.gravityY) * GRAVITY_EMA;
+        rt.gravityZ += (meanAcc.z - rt.gravityZ) * GRAVITY_EMA;
+      }
+      rt.warmupPackets += 1;
+
+      // Peak linear G across all 3 sub-samples in this 60 Hz packet catches crisp 5ms snaps
+      let peakMag = 0;
+      for (const s of samples) {
+        const mag = Math.hypot(
+          s.ax - rt.gravityX,
+          s.ay - rt.gravityY,
+          s.az - rt.gravityZ,
+        );
+        if (mag > peakMag) peakMag = mag;
       }
 
-      const ax = acc.x - rt.gravityX;
-      const ay = acc.y - rt.gravityY;
-      const az = acc.z - rt.gravityZ;
-      const gx = gyro?.x ?? 0;
-      const gy = gyro?.y ?? 0;
-      const gz = gyro?.z ?? 0;
-      const mag = Math.hypot(ax, ay, az);
-      rt.lastAccMag = mag;
+      // Smooth peak decay strictly for live UI meter readability
+      rt.lastAccMag = Math.max(peakMag, rt.lastAccMag * 0.82);
+
+      const ax = meanAcc.x - rt.gravityX;
+      const ay = meanAcc.y - rt.gravityY;
+      const az = meanAcc.z - rt.gravityZ;
 
       this.callbacks.onImuSample({
         side: rt.side,
         ax,
         ay,
         az,
-        gx,
-        gy,
-        gz,
+        gx: gyroRads.x,
+        gy: gyroRads.y,
+        gz: gyroRads.z,
         timestampMs: nowMs,
       });
 
-      // Zero-config built-in punch detection (re-arms once acceleration drops)
-      const cooldownOk = nowMs - rt.lastPunchAt >= PUNCH_COOLDOWN_MS;
-      if (mag < PUNCH_REARM_G && cooldownOk) {
-        rt.armed = true;
-      }
-      if (mag >= PUNCH_TRIGGER_G && rt.armed && cooldownOk) {
-        rt.armed = false;
-        rt.lastPunchAt = nowMs;
-        this.callbacks.onBuiltinPunch(rt.side);
+      // Zero-config built-in punch detection (waits for gravity warmup, re-arms once accel drops)
+      if (rt.warmupPackets >= WARMUP_PACKETS) {
+        const cooldownOk = nowMs - rt.lastPunchAt >= PUNCH_COOLDOWN_MS;
+        if (peakMag < PUNCH_REARM_G && cooldownOk) {
+          rt.armed = true;
+        }
+        if (peakMag >= PUNCH_TRIGGER_G && rt.armed && cooldownOk) {
+          rt.armed = false;
+          rt.lastPunchAt = nowMs;
+          this.callbacks.onBuiltinPunch(rt.side, peakMag);
+        }
       }
     }
 
@@ -337,6 +503,10 @@ export class JoyConManager {
   }
 
   dispose(): void {
+    for (const t of this.startupTimers) {
+      window.clearTimeout(t);
+    }
+    this.startupTimers = [];
     if (this.pollTimer !== null) {
       window.clearInterval(this.pollTimer);
       this.pollTimer = null;

@@ -267,8 +267,9 @@ body,
 
 #menu-overlay {
   justify-content: space-between;
-  padding-top: clamp(28px, 6vh, 58px);
-  padding-bottom: clamp(24px, 5vh, 48px);
+  gap: 12px;
+  padding-top: clamp(14px, 3vh, 36px);
+  padding-bottom: clamp(12px, 2.5vh, 28px);
   background: linear-gradient(180deg, rgba(16, 48, 86, 0.22) 0%, rgba(16, 48, 86, 0.04) 45%, rgba(11, 22, 38, 0.36) 100%);
 }
 
@@ -382,14 +383,21 @@ body,
   text-shadow: 0 2px 0 var(--ink);
 }
 
+.logo-menu .logo-word-1 {
+  font-size: clamp(2.6rem, 6.2vw, 4.4rem);
+}
+.logo-menu .logo-word-2 {
+  font-size: clamp(2.0rem, 4.6vw, 3.2rem);
+}
+
 /* ---------- Main Menu Controls Panel ---------- */
 .menu-panel {
   width: min(520px, 94vw);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  padding: 18px 20px 20px;
+  gap: 10px;
+  padding: 13px 18px 14px;
   background: linear-gradient(180deg, rgba(25, 49, 82, 0.94), rgba(16, 33, 56, 0.96));
   border: 4px solid var(--ink);
   border-radius: 22px;
@@ -1553,4 +1561,102 @@ body,
   .v2-tools-row {
     grid-template-columns: 1fr;
   }
+  .jc-live-meters {
+    grid-template-columns: 1fr;
+  }
 }
+
+/* ---------- Stacked Bottom-Left Hints ---------- */
+.bottom-hints {
+  position: fixed;
+  left: 18px;
+  bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+.bottom-hints .controls-strip {
+  position: static;
+  left: auto;
+  bottom: auto;
+}
+.joycon-strip {
+  border-color: #132238;
+  background: rgba(16, 36, 64, 0.88);
+  color: #ffe885;
+}
+
+/* Threshold marker on Joy-Con G-force meters (~54% = 1.35 / 2.5 G) */
+.dbg-bar-thresh {
+  position: relative;
+}
+.dbg-bar-thresh::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  left: 54%;
+  width: 2px;
+  background: #ffe04d;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.85);
+}
+
+/* Live Joy-Con Tester Box in Main Menu */
+.jc-live-box {
+  width: 100%;
+  background: #0d1f37;
+  border: 3px solid var(--ink);
+  border-radius: 13px;
+  padding: 8px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.08);
+}
+
+.jc-live-meters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.jc-meter-row {
+  display: grid;
+  grid-template-columns: 14px 1fr 40px;
+  align-items: center;
+  gap: 6px;
+}
+
+.jc-val {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.68rem;
+  color: #9beeff;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.jc-flash {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  font-size: 0.76rem;
+  color: #ffd95c;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.06);
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 4px 8px;
+  transition: transform 0.12s ease, background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.jc-flash.is-flash {
+  background: linear-gradient(180deg, var(--green-hi), var(--green));
+  color: var(--white);
+  border-color: var(--ink);
+  text-shadow: 0 1px 0 var(--ink);
+  transform: scale(1.03);
+}
+

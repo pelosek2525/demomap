@@ -48,7 +48,7 @@
 | Úhyb do stran | Páčka / D-pad (nebo kombinace s kamerou) | Úkrok vlevo / střed / vpravo | Náklon hlavy a trupu | `A` / `D` nebo `←` / `→` |
 | Skok | `A` / `X` / `SR` / `SL` / `ZR` / `ZL` / `↑` (nebo DTW) | Výskok | Zvednutí hlavy nebo obou rukou | `W` / `↑` / `Space` |
 | Podřep / skluz | Držet `B` / `Y` / `L` / `R` / `↓` (nebo DTW) | Dřep | Sklon hlavy/trupu | `S` / `↓` |
-| Rána (rozbíjí bedny) | Švih Joy-Conem (`≥ 1,65 G`) nebo DTW | Výpad rukou vpřed / 2D jab | Výpad rukou ke kameře / 2D jab | `J` / `K` / `F` nebo klik myší |
+| Rána (rozbíjí bedny) | Švih Joy-Conem (`≥ 1,35 G`, i mimo kameru) nebo DTW | Výpad rukou vpřed / 2D jab | Výpad rukou ke kameře / 2D jab | `J` / `K` / `F` nebo klik myší |
 | Pauza / Start | `+` / `-` / `Home` / `Capture` | Ruce do `X` nebo `T` (1 s) | Ruce do `X` nebo `T` (1 s) | `P` / `Esc` |
 | Ovládání tlačítek na dálku | `A` / `+` / `-` | Vzdušný kurzor rukou (1 s) | Vzdušný kurzor rukou (1 s) | Myš |
 | Debug mód bez smrti | — | — | — | `G` / `F2` (`[` / `]` rychlost) |

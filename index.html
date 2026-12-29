@@ -127,30 +127,39 @@
               <div class="dbg-bar"><div class="dbg-fill dbg-fill-orange" id="dbg-bar-punch-r"></div></div>
             </div>
             <div class="dbg-meter hidden" id="dbg-jc-l-row">
-              <span class="dbg-lbl">JC-L (G)</span>
-              <div class="dbg-bar"><div class="dbg-fill dbg-fill-cyan" id="dbg-bar-jc-l"></div></div>
+              <span class="dbg-lbl" id="dbg-lbl-jc-l">JC-L 0.0G</span>
+              <div class="dbg-bar dbg-bar-thresh"><div class="dbg-fill dbg-fill-cyan" id="dbg-bar-jc-l"></div></div>
             </div>
             <div class="dbg-meter hidden" id="dbg-jc-p-row">
-              <span class="dbg-lbl">JC-P (G)</span>
-              <div class="dbg-bar"><div class="dbg-fill dbg-fill-cyan" id="dbg-bar-jc-p"></div></div>
+              <span class="dbg-lbl" id="dbg-lbl-jc-p">JC-P 0.0G</span>
+              <div class="dbg-bar dbg-bar-thresh"><div class="dbg-fill dbg-fill-cyan" id="dbg-bar-jc-p"></div></div>
             </div>
           </div>
           <div class="dbg-last" id="dbg-last">AKCE: —</div>
           <div class="dbg-dtw hidden" id="dbg-dtw">DTW: —</div>
         </aside>
 
-        <!-- Subtle key hints pill in bottom-left when playing keyboard mode -->
-        <div class="controls-strip" id="controls-strip">
-          <span><kbd>A</kbd><kbd>D</kbd> úhyb</span>
-          <span><kbd>W</kbd>/<kbd>Space</kbd> skok</span>
-          <span><kbd>S</kbd> podřep</span>
-          <span><kbd>J</kbd><kbd>K</kbd>/klik rána</span>
-          <span><kbd>G</kbd> debug</span>
-        </div>
+        <!-- Bottom-left live control hints (keyboard / Joy-Con / camera pause) -->
+        <div class="bottom-hints">
+          <div class="controls-strip" id="controls-strip">
+            <span><kbd>A</kbd><kbd>D</kbd> úhyb</span>
+            <span><kbd>W</kbd>/<kbd>Space</kbd> skok</span>
+            <span><kbd>S</kbd> podřep</span>
+            <span><kbd>J</kbd><kbd>K</kbd>/klik rána</span>
+            <span><kbd>G</kbd> debug</span>
+          </div>
 
-        <!-- Subtle remote pause hint when camera is active -->
-        <div class="controls-strip hidden" id="cam-pause-hint">
-          <span>⏸ Ruce do <b>X</b> nebo <b>T</b> (1 s) = pauza</span>
+          <div class="controls-strip joycon-strip hidden" id="joycon-strip">
+            <span>🎮 Švih = rána (i mimo kameru)</span>
+            <span><b>A/ZR</b> skok</span>
+            <span><b>B/L</b> podřep</span>
+            <span><b>+/−</b> pauza</span>
+          </div>
+
+          <!-- Subtle remote pause hint when camera is active -->
+          <div class="controls-strip hidden" id="cam-pause-hint">
+            <span>⏸ Ruce do <b>X</b> nebo <b>T</b> (1 s) = pauza</span>
+          </div>
         </div>
 
         <!-- Action Camera Viewfinder PiP (bottom-right) -->
@@ -232,6 +241,22 @@
             <button id="btn-open-trainer" class="arc-btn arc-btn-blue tool-btn" type="button">
               <span>MOJE POHYBY</span>
             </button>
+          </div>
+
+          <div class="jc-live-box hidden" id="menu-jc-live" aria-label="Živý test Joy-Conu">
+            <div class="jc-live-meters">
+              <div class="jc-meter-row">
+                <span class="dbg-lbl">L</span>
+                <div class="dbg-bar dbg-bar-thresh"><div class="dbg-fill dbg-fill-cyan" id="menu-jc-l-bar"></div></div>
+                <span class="jc-val" id="menu-jc-l-val">0.0 G</span>
+              </div>
+              <div class="jc-meter-row">
+                <span class="dbg-lbl">P</span>
+                <div class="dbg-bar dbg-bar-thresh"><div class="dbg-fill dbg-fill-cyan" id="menu-jc-p-bar"></div></div>
+                <span class="jc-val" id="menu-jc-p-val">0.0 G</span>
+              </div>
+            </div>
+            <div class="jc-flash" id="menu-jc-flash">Švihni Joy-Conem na zkoušku (funguje i mimo kameru!)</div>
           </div>
 
           <div class="cam-status-line" id="menu-cam-status">Klávesnice aktivní — šipky/WASD + F/klik pro ránu</div>

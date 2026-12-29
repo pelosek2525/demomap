@@ -8,6 +8,7 @@ import {
   GamePhase,
   GestureSnapshot,
   HudSnapshot,
+  ImuSample,
   JoyConStatus,
   LANE_X,
   Lane,
@@ -19,7 +20,7 @@ import {
   TrackingMode,
 } from '../types';
 import {
-  imuSampleToVector,
+  dualImuToVector,
   MotionPatternMatcher,
   poseMetricsToVector,
 } from '../vision/MotionPatternMatcher';
@@ -44,6 +45,7 @@ export interface GameEngineCallbacks {
   onGesturePreview: (snapshot: GestureSnapshot) => void;
   onCameraStatus: (state: 'idle' | 'loading' | 'ready' | 'error', message: string) => void;
   onJoyConStatus?: (status: JoyConStatus) => void;
+  onJoyConAction?: (text: string, side?: PunchSide) => void;
   onDtwMatch?: (match: DtwMatchResult, source: MotionSource) => void;
 }
 
@@ -83,6 +85,9 @@ export class GameEngine {
   private nextEntityId = 1;
   private nextPopupId = 1;
   private cameraStatusText = 'Klávesnice aktivní';
+  private modalOpen = false;
+  private latestImu: Record<PunchSide, ImuSample | null> = { left: null, right: null };
+  private lastImuFusionMs = 0;
   private joyConDuckHeld: Record<PunchSide, boolean> = { left: false, right: false };
   private dtwDuckTimer = 0;
   private recordingTimer: number | null = null;
@@ -149,21 +154,56 @@ export class GameEngine {
         this.emitHud();
       },
       onImuSample: (sample) => {
-        const vec = imuSampleToVector(sample);
-        if (this.matcher.isRecording()) {
-          this.matcher.pushRecordingFrame(vec);
+        this.latestImu[sample.side] = sample;
+        const otherSide: PunchSide = sample.side === 'left' ? 'right' : 'left';
+        const other = this.latestImu[otherSide];
+        if (other && sample.timestampMs - other.timestampMs > 220) {
+          this.latestImu[otherSide] = null;
         }
-        const match = this.matcher.pushLiveFrame(vec, 'joycon', sample.timestampMs);
-        if (sample.timestampMs - this.lastDtwEmitMs > 65) {
+
+        // Fuse both hands into a steady ~60 Hz 12D stream so L/R packets never interleave at 120 Hz
+        let latestMatch: DtwMatchResult | null = null;
+        if (sample.timestampMs - this.lastImuFusionMs >= 15) {
+          this.lastImuFusionMs = sample.timestampMs;
+          const vec = dualImuToVector(this.latestImu.left, this.latestImu.right);
+          if (this.matcher.isRecording()) {
+            this.matcher.pushRecordingFrame(vec);
+          }
+          const match = this.matcher.pushLiveFrame(vec, 'joycon', sample.timestampMs);
+          latestMatch = match;
+          if (this.phase === 'playing' && match.triggeredAction) {
+            this.dispatchMotionAction(match.triggeredAction);
+            this.callbacks.onJoyConAction?.(
+              `✨ DTW: ${match.triggeredAction} (${Math.round(match.confidence * 100)}%)`,
+              match.triggeredAction === 'PUNCH_LEFT'
+                ? 'left'
+                : match.triggeredAction === 'PUNCH_RIGHT'
+                  ? 'right'
+                  : undefined,
+            );
+          }
+        }
+
+        if (sample.timestampMs - this.lastDtwEmitMs > 50) {
           this.lastDtwEmitMs = sample.timestampMs;
-          this.callbacks.onDtwMatch?.(match, 'joycon');
+          if (latestMatch) {
+            this.callbacks.onDtwMatch?.(latestMatch, 'joycon');
+          }
           this.callbacks.onJoyConStatus?.(this.joyCon.getStatus());
         }
-        if (this.phase === 'playing' && match.triggeredAction) {
-          this.dispatchMotionAction(match.triggeredAction);
-        }
       },
-      onBuiltinPunch: (side) => {
+      onBuiltinPunch: (side, peakG) => {
+        const text =
+          side === 'left'
+            ? `🥊 LEVÁ RÁNA (${peakG.toFixed(1)} G)`
+            : `🥊 PRAVÁ RÁNA (${peakG.toFixed(1)} G)`;
+        this.callbacks.onJoyConAction?.(text, side);
+
+        if (this.phase === 'menu' || this.phase === 'calibrating') {
+          this.joyCon.rumbleConfirm();
+          return;
+        }
+
         // Skip built-in punch for a side if user actively trained DTW patterns for it
         const label: MotionLabel = side === 'left' ? 'PUNCH_LEFT' : 'PUNCH_RIGHT';
         if (this.matcher.isEnabled() && this.matcher.hasTrainedLabel(label, 'joycon')) {
@@ -174,6 +214,8 @@ export class GameEngine {
         }
       },
       onPauseOrStartButton: () => {
+        if (this.modalOpen) return;
+        this.callbacks.onJoyConAction?.('⏯ PAUZA / START');
         if (this.phase === 'playing') this.setPhase('paused');
         else if (this.phase === 'paused') this.setPhase('playing');
         else if (this.phase === 'menu' || this.phase === 'calibrating' || this.phase === 'gameover') {
@@ -181,6 +223,8 @@ export class GameEngine {
         }
       },
       onConfirmOrJumpButton: () => {
+        if (this.modalOpen) return;
+        this.callbacks.onJoyConAction?.('⬆ SKOK / POTVRZENÍ');
         if (this.phase === 'playing') {
           this.tryJump();
         } else if (this.phase === 'menu' || this.phase === 'gameover' || this.phase === 'calibrating') {
@@ -190,12 +234,17 @@ export class GameEngine {
         }
       },
       onDuckHold: (side, held) => {
+        const wasHeld = this.joyConDuckHeld.left || this.joyConDuckHeld.right;
         this.joyConDuckHeld[side] = held;
-        this.input.setExternalDuckHeld(
-          this.joyConDuckHeld.left || this.joyConDuckHeld.right || this.dtwDuckTimer > 0,
-        );
+        const nowHeld = this.joyConDuckHeld.left || this.joyConDuckHeld.right;
+        if (nowHeld && !wasHeld) {
+          this.callbacks.onJoyConAction?.('⬇ PODŘEP');
+        }
+        this.input.setExternalDuckHeld(nowHeld || this.dtwDuckTimer > 0);
       },
       onLaneButton: (laneDir) => {
+        if (this.modalOpen) return;
+        this.callbacks.onJoyConAction?.(laneDir < 0 ? '⬅ PRUH VLEVO' : '➡ PRUH VPRAVO');
         if (this.phase !== 'playing') return;
         const next = Math.max(-1, Math.min(1, this.lane + laneDir)) as Lane;
         if (next !== this.lane) {
@@ -224,7 +273,10 @@ export class GameEngine {
           }
 
           if (this.phase === 'playing' && this.mode !== 'keyboard') {
-            this.input.applyGestureSnapshot(snap, true);
+            this.input.applyGestureSnapshot(snap, true, {
+              suppressLeftPunch: this.joyCon.hasSideConnected('left'),
+              suppressRightPunch: this.joyCon.hasSideConnected('right'),
+            });
           }
         },
         onStatusChange: (state, msg) => {
@@ -363,6 +415,10 @@ export class GameEngine {
 
   getActiveMotionSource(): MotionSource {
     return this.joyCon.hasAnyConnected() ? 'joycon' : 'camera';
+  }
+
+  setModalOpen(open: boolean): void {
+    this.modalOpen = open;
   }
 
   setDtwEnabled(enabled: boolean): void {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   bandedDtwDistance,
+  dualImuToVector,
   imuSampleToVector,
   MotionPatternMatcher,
   resampleFrames,
@@ -123,7 +124,26 @@ describe('MotionPatternMatcher (DTW)', () => {
     expect(idleRes.triggeredAction).toBeNull();
   });
 
-  it('round-trips JSON profile export/import and rejects malformed JSON', () => {
+  it('matches dual-hand fused left punch even while right hand stays idle', () => {
+    const matcher = new MotionPatternMatcher();
+    recordPattern(matcher, 'PUNCH_LEFT', makePunchLeftSequence(12, 1.0));
+    matcher.setEnabled(true);
+
+    const dualSeq = Array.from({ length: 14 }, (_, i) => {
+      const t = i / 13;
+      const pulse = Math.sin(t * Math.PI) * 3.0;
+      return dualImuToVector(
+        { side: 'left', ax: pulse, ay: 0.2 * pulse, az: 0.4 * pulse, gx: pulse, gy: 0, gz: 0, timestampMs: i * 16 },
+        { side: 'right', ax: 0.05, ay: -0.04, az: 0.02, gx: 0.01, gy: 0, gz: 0, timestampMs: i * 16 },
+      );
+    });
+
+    const res = matcher.classifyWindow(dualSeq, 'joycon', 1000);
+    expect(res.triggeredAction).toBe('PUNCH_LEFT');
+    expect(res.energy).toBeGreaterThan(0.35);
+  });
+
+  it('round-trips JSON profile export/import, rejects malformed JSON, and discards stale 7D joycon templates', () => {
     const matcher = new MotionPatternMatcher();
     recordPattern(matcher, 'PUNCH_LEFT', makePunchLeftSequence(12));
     matcher.setEnabled(true);
@@ -133,6 +153,26 @@ describe('MotionPatternMatcher (DTW)', () => {
     expect(fresh.deserializeProfile(json)).toBe(true);
     expect(fresh.isEnabled()).toBe(true);
     expect(fresh.getTemplateCount('PUNCH_LEFT', 'joycon')).toBe(1);
+
+    const stale7D = JSON.stringify({
+      version: 2,
+      enabled: true,
+      templates: [
+        {
+          id: 'old_7d',
+          label: 'PUNCH_LEFT',
+          source: 'joycon',
+          frames: [
+            [0, 0, 0, 0, 0, 0, -1.5],
+            [1, 0, 0, 0, 0, 0, -1.5],
+          ],
+          createdAt: Date.now(),
+        },
+      ],
+    });
+    expect(fresh.deserializeProfile(stale7D)).toBe(true);
+    expect(fresh.getTemplateCount('PUNCH_LEFT', 'joycon')).toBe(0);
+    expect(fresh.isEnabled()).toBe(false);
 
     expect(fresh.deserializeProfile('not json')).toBe(false);
     expect(fresh.deserializeProfile(JSON.stringify({ version: 1, templates: [] }))).toBe(false);

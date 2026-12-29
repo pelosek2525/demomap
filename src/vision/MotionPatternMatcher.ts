@@ -41,10 +41,26 @@ function emptyScores(): Record<MotionLabel, number> {
   };
 }
 
+export function dualImuToVector(left: ImuSample | null, right: ImuSample | null): number[] {
+  const gScale = 0.18;
+  return [
+    left ? left.ax : 0,
+    left ? left.ay : 0,
+    left ? left.az : 0,
+    left ? left.gx * gScale : 0,
+    left ? left.gy * gScale : 0,
+    left ? left.gz * gScale : 0,
+    right ? right.ax : 0,
+    right ? right.ay : 0,
+    right ? right.az : 0,
+    right ? right.gx * gScale : 0,
+    right ? right.gy * gScale : 0,
+    right ? right.gz * gScale : 0,
+  ];
+}
+
 export function imuSampleToVector(s: ImuSample): number[] {
-  const sideTag = s.side === 'left' ? -1.5 : 1.5;
-  // Gyro in rad/s scaled softly relative to acceleration in Gs
-  return [s.ax, s.ay, s.az, s.gx * 0.22, s.gy * 0.22, s.gz * 0.22, sideTag];
+  return s.side === 'left' ? dualImuToVector(s, null) : dualImuToVector(null, s);
 }
 
 export function poseMetricsToVector(m: GestureDebugMetrics): number[] {
@@ -59,15 +75,23 @@ export function poseMetricsToVector(m: GestureDebugMetrics): number[] {
   ];
 }
 
-export function frameEnergy(vec: number[]): number {
-  if (vec.length === 0) return 0;
-  // Ignore trailing side indicator on 7D IMU vectors when computing raw movement magnitude
-  const dim = Math.min(6, vec.length);
+function rmsRange(vec: number[], start: number, end: number): number {
+  const len = Math.max(0, end - start);
+  if (len === 0) return 0;
   let sum = 0;
-  for (let i = 0; i < dim; i += 1) {
+  for (let i = start; i < end; i += 1) {
     sum += vec[i] * vec[i];
   }
-  return Math.sqrt(sum / dim);
+  return Math.sqrt(sum / len);
+}
+
+export function frameEnergy(vec: number[]): number {
+  if (vec.length === 0) return 0;
+  // On 12D dual-hand IMU vectors, take the stronger hand so an idle hand never dilutes a punch
+  if (vec.length === 12) {
+    return Math.max(rmsRange(vec, 0, 6), rmsRange(vec, 6, 12));
+  }
+  return rmsRange(vec, 0, vec.length);
 }
 
 export function windowEnergy(frames: number[][]): number {
@@ -299,8 +323,8 @@ export class MotionPatternMatcher {
       return { label: null, confidence: 0, scores, energy, triggeredAction: null };
     }
 
-    const energyFloor = source === 'joycon' ? 0.16 : 0.08;
-    const maxAcceptDist = source === 'joycon' ? 2.45 : 2.1;
+    const energyFloor = source === 'joycon' ? 0.35 : 0.08;
+    const maxAcceptDist = source === 'joycon' ? 3.2 : 2.1;
 
     const query = resampleFrames(windowFrames, RESAMPLE_LEN);
     const distsByLabel: Partial<Record<MotionLabel, number[]>> = {};
@@ -376,13 +400,16 @@ export class MotionPatternMatcher {
 
       const validTemplates: MotionTemplate[] = [];
       for (const item of parsed.templates) {
+        const expectedDim = item?.source === 'joycon' ? 12 : 7;
         if (
           !item ||
           typeof item.id !== 'string' ||
           !MOTION_LABELS.includes(item.label as MotionLabel) ||
           (item.source !== 'joycon' && item.source !== 'camera') ||
           !Array.isArray(item.frames) ||
-          item.frames.length < 2
+          item.frames.length < 2 ||
+          !Array.isArray(item.frames[0]) ||
+          item.frames[0].length !== expectedDim
         ) {
           continue;
         }
